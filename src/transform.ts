@@ -1,4 +1,5 @@
-// Turtle source -> the result of a `transform` request.
+// Turtle source -> the result of a `transform` request (for the compiler),
+// or the source of an ES module (for the runtime).
 
 import { emitTypes, type Emitted } from "./emit.ts";
 import { buildModel } from "./model.ts";
@@ -14,6 +15,29 @@ export function transformShapes(
 ): TransformResult {
   return transform(content, encoding, (turtle) => emitTypes(buildModel(turtle)));
 }
+
+/** An ES module exporting one shape object per named shape. */
+export function shapesModuleSource(content: string, runtimeSpecifier: string): string {
+  const model = buildModel(parseOrThrow(content));
+  return [
+    `import { instantiate } from ${JSON.stringify(runtimeSpecifier)};`,
+    `const shapes = instantiate(${embedded(model)});`,
+    ...Object.keys(model.shapes).map(
+      (name) => `export const ${name} = shapes[${JSON.stringify(name)}];`,
+    ),
+    "",
+  ].join("\n");
+}
+
+function parseOrThrow(content: string): ParsedTurtle {
+  const parsed = parseTurtle(content);
+  if (!parsed.ok) throw new SyntaxError(parsed.error.message);
+  return parsed.turtle;
+}
+
+/** A model as a JavaScript expression. Source ranges only serve span mappings, so they are left out. */
+const embedded = (model: object) =>
+  JSON.stringify(model, (key, value) => (key === "source" ? undefined : value));
 
 /** Parses, reports a syntax error as a diagnostic, and converts offsets to the host's encoding. */
 function transform(

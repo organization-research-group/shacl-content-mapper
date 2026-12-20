@@ -1,0 +1,130 @@
+# shacl-content-mapper
+
+A TypeScript 7.1 [content mapper](https://www.typescriptlang.org/docs/handbook/content-mappers/introduction.html)
+for RDF. Import SHACL shapes written in Turtle and get types for them, plus a
+runtime built from the same model. Nothing is generated on disk.
+
+This is a prototype. [docs/coverage.md](docs/coverage.md) lists what is and
+is not supported.
+
+<!-- prettier-ignore -->
+```ts
+import { RecordShape } from "./music.shapes.ttl";
+
+for (const record of RecordShape.all(store)) {
+  record.title;   // string                 sh:datatype xsd:string, sh:minCount 1, sh:maxCount 1
+  record.artist;  // GroupShape             sh:node :GroupShape
+  record.tracks;  // readonly TrackShape[]  sh:node :TrackShape, sh:minCount 1
+  record.titel;   // compile error
+}
+```
+
+## Run it
+
+Needs Node.js 22.18 or later.
+
+```sh
+npm install
+npm test            # builds the mapper, then runs the tests
+npm run typecheck   # tsc --runExternalCode on example/, through the mapper
+npm start           # runs example/main.ts with the runtime loader
+npm run lint        # ESLint
+npm run format      # rewrites files with Prettier
+```
+
+typescript-eslint reads code through the TypeScript 6 API, so `typescript` is
+an alias for `@typescript/typescript6` here, and TypeScript 7 is installed as
+`@typescript/native`. `tsc` is TypeScript 7.
+
+In a project of your own, register the mapper in `tsconfig.json` (see
+`example/tsconfig.json`), pass `--runExternalCode` to `tsc`, and start Node
+with `--import shacl-content-mapper/register`.
+
+`example/music.shapes.ttl` describes records, tracks and songwriters with the
+[Music Ontology](http://musicontology.com/), FOAF and Dublin Core Terms.
+`example/data.ttl` has _Surf's Up_ and one record that breaks its shape.
+
+## Layout
+
+```
+x.shapes.ttl
+    │  turtle.ts            N3.js parse, with source positions
+    ▼
+  quads + positions
+    │  model.ts             the only code that interprets SHACL
+    ▼
+  model (ir.ts)            plain JSON
+    ├─ emit.ts             virtual .ts module + span mappings   (type checking)
+    └─ runtime.ts          objects over an RDF/JS dataset        (execution)
+```
+
+- `server.ts` is the mapper process `tsc` starts.
+- `loader.ts` and `register.ts` are Node module hooks. A mapper only covers
+  type checking, so something else has to provide the value at runtime.
+- `transform.ts` has the entry points for both, which a bundler plugin
+  could call as well.
+
+The types and the runtime come from one model, and choices both must agree
+on (cardinality, how a literal is represented) are stored in the model as
+tags that both switch over. Each accessor checks what its type claims when
+it is read, so the types do not depend on a separate validator. Data that
+does not fit raises a `ShapeError` at the property that is wrong.
+
+## Shapes
+
+| SHACL                            | Type                                          | Checked on read                     |
+| -------------------------------- | --------------------------------------------- | ----------------------------------- |
+| `sh:minCount 1`, `sh:maxCount 1` | `T`                                           | exactly one value                   |
+| `sh:maxCount 1`                  | `T \| undefined`                              | at most one value                   |
+| otherwise                        | `readonly T[]`                                | `sh:minCount`, `sh:maxCount`        |
+| `sh:datatype`, common XSD types  | `string`, `number`, `boolean`, `Date`         | datatype, lexical form              |
+| `sh:datatype rdf:langString`     | `LangString`                                  | datatype                            |
+| `sh:datatype`, anything else     | RDF/JS `Literal`                              | datatype                            |
+| `sh:node`                        | the shape's interface                         | value is an IRI or blank node       |
+| `sh:or`, `sh:xone`               | union                                         | first member that accepts the value |
+| `sh:in`                          | union of literal types                        | membership                          |
+| `sh:class`                       | the one shape targeting the class, else `IRI` | term kind                           |
+| `sh:nodeKind sh:IRI`             | `IRI`                                         | value is an IRI                     |
+| none of these                    | RDF/JS `Term`                                 | nothing                             |
+
+A named node shape becomes an interface and a value of the same name, with
+`from(dataset, node)` and `all(dataset)`. A blank-node shape is written
+inline. Every object has `$node` (the RDF/JS term) and `$shape` (the shape's
+name, or `null`), which narrows unions.
+
+Property names come from `sh:name`, camel-cased, or else the local name of
+the path. Other `sh:` constraints on a property are listed in its doc
+comment, so they show on hover.
+
+In a union, shapes are told apart by `sh:targetClass`. This is stricter than
+SHACL, which only requires a value to conform to one member.
+
+## Editor support
+
+Shape and property names are mapped back to the Turtle for hover,
+go-to-definition and references. Rename is excluded: `BookShape` and
+`:BookShape` are spelled differently, so a mapped rename would corrupt the
+source.
+
+`test/editor.test.ts` checks this against `tsc --lsp --stdio`. The
+language server only runs a mapper when `initialize` carries
+`initializationOptions: { runExternalCode: true }` and the mapper package is
+inside an open workspace folder. No editor extension is included; for
+VS Code, see `dhtml-vscode` in the sample mapper below.
+
+## Protocol notes
+
+- The schema is `node_modules/@typescript/native/schemas/contentmapper.schema.json`.
+  See also the
+  [implementation guide](https://www.typescriptlang.org/docs/handbook/content-mappers/implementation.html)
+  and Daniel Rosenwasser's
+  [sample mapper](https://github.com/DanielRosenwasser/content-mapper-sample).
+- Compound extensions work, so `.shapes.ttl` leaves other `.ttl` files alone.
+- Mapper diagnostics are for syntax errors and stop the file from being
+  checked. They appear as `error shacl1` at the Turtle position.
+- Several virtual spans may map to one original span.
+- With `--incremental`, output is cached by package name and version. While
+  changing the mapper, bump the version or pass `--force`.
+- N3.js has no positions on quads. `turtle.ts` gets them from the parser's
+  `onToken` callbacks (N3.js 2.11) and a data factory that records what it
+  creates.

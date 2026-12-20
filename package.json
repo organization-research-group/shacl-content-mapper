@@ -1,0 +1,33 @@
+{
+  "name": "shacl-content-mapper",
+  "version": "0.0.1",
+  "description": "TypeScript content mapper for SHACL shapes written in Turtle",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node --test test/*.test.ts",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@rdfjs/types": "^2.0.1",
+    "n3": "^2.13.12"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/n3": "^1.26.6",
+    "@types/node": "^22.0.0",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.77.0"
+  }
+}

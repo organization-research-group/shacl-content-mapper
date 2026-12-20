@@ -7,6 +7,17 @@
   "files": [
     "dist"
   ],
+  "typescript": {
+    "contentMapper": {
+      "exec": [
+        "node",
+        "./dist/server.js"
+      ],
+      "extensions": [
+        ".shapes.ttl"
+      ]
+    }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "node --test test/*.test.ts",

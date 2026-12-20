@@ -28,6 +28,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p example --runExternalCode",
+    "start": "node --import shacl-content-mapper/register example/main.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },

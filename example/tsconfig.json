@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "target": "es2023",
+    "strict": true,
+    "noEmit": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["*.ts"],
+
+  // A sibling of compilerOptions. Here the package is this repository. In a
+  // project that installs it, write "shacl-content-mapper".
+  "contentMappers": [{ "package": ".." }]
+}

@@ -1,0 +1,33 @@
+@prefix : <http://example.org/shapes#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix foaf: <http://xmlns.com/foaf/0.1/> .
+@prefix mo: <http://purl.org/ontology/mo/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:RecordShape
+    a sh:NodeShape ;
+    sh:targetClass mo:Record ;
+    sh:property :Title ;
+    sh:property [ sh:path dcterms:issued ; sh:datatype xsd:date ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path foaf:maker ; sh:name "artist" ; sh:node :GroupShape ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path mo:track ; sh:name "tracks" ; sh:node :TrackShape ; sh:minCount 1 ] .
+
+:TrackShape
+    a sh:NodeShape ;
+    sh:property :Title ;
+    sh:property [ sh:path mo:track_number ; sh:name "number" ; sh:datatype xsd:integer ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path dcterms:creator ; sh:name "songwriters" ; sh:node :PersonShape ; sh:minCount 1 ] .
+
+:GroupShape
+    a sh:NodeShape ;
+    sh:class mo:MusicGroup ;
+    sh:property :Name .
+
+:PersonShape
+    a sh:NodeShape ;
+    sh:class foaf:Person ;
+    sh:property :Name .
+
+:Title sh:path dcterms:title ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 .
+:Name sh:path foaf:name ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 .

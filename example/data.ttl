@@ -1,0 +1,39 @@
+@prefix : <http://example.org/> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix foaf: <http://xmlns.com/foaf/0.1/> .
+@prefix mo: <http://purl.org/ontology/mo/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:SurfsUp
+    a mo:Record ;
+    dcterms:title "Surf's Up" ;
+    dcterms:issued "1971-08-30"^^xsd:date ;
+    foaf:maker :BeachBoys ;
+    # Tracks 1 to 4 are left out
+    mo:track
+        [ mo:track_number 5 ; dcterms:title "Student Demonstration Time" ; dcterms:creator :Leiber, :Love, :Stoller ],
+        [ mo:track_number 6 ; dcterms:title "Feel Flows" ; dcterms:creator :Carl, :Rieley ],
+        [ mo:track_number 7 ; dcterms:title "Lookin' at Tomorrow" ; dcterms:creator :Jardine, :Winfrey ],
+        [ mo:track_number 8 ; dcterms:title "A Day in the Life of a Tree" ; dcterms:creator :Brian, :Rieley ],
+        [ mo:track_number 9 ; dcterms:title "'Til I Die" ; dcterms:creator :Brian ],
+        [ mo:track_number 10 ; dcterms:title "Surf's Up" ; dcterms:creator :Brian, :Parks ] .
+
+# Shelved, so it has no release date. The shape requires one.
+# The track number is made up.
+:Smile
+    a mo:Record ;
+    dcterms:title "Smile" ;
+    foaf:maker :BeachBoys ;
+    mo:track [ mo:track_number 1 ; dcterms:title "Surf's Up" ; dcterms:creator :Brian, :Parks ] .
+
+:BeachBoys a mo:MusicGroup ; foaf:name "The Beach Boys" .
+
+:Brian a foaf:Person ; foaf:name "Brian Wilson" .
+:Carl a foaf:Person ; foaf:name "Carl Wilson" .
+:Jardine a foaf:Person ; foaf:name "Al Jardine" .
+:Leiber a foaf:Person ; foaf:name "Jerry Leiber" .
+:Love a foaf:Person ; foaf:name "Mike Love" .
+:Parks a foaf:Person ; foaf:name "Van Dyke Parks" .
+:Rieley a foaf:Person ; foaf:name "Jack Rieley" .
+:Stoller a foaf:Person ; foaf:name "Mike Stoller" .
+:Winfrey a foaf:Person ; foaf:name "Gary Winfrey" .

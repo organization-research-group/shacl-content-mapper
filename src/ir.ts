@@ -6,3 +6,76 @@ export interface Range {
   start: number;
   end: number;
 }
+
+/**
+ * Exported name of a node shape. Only the model builder creates these, so
+ * every ShapeName found in a model is a key of that model's `shapes`.
+ */
+export type ShapeName = string & { readonly __brand: "ShapeName" };
+
+/** How a literal is represented in TypeScript. `term` keeps the RDF/JS Literal. */
+export type Representation = "string" | "number" | "boolean" | "date" | "langString" | "term";
+
+export type EnumValue =
+  | { kind: "iri"; value: string }
+  | { kind: "literal"; value: string; datatype: string; language: string; as: Representation };
+
+export type ValueType =
+  /** `sh:datatype` */
+  | { kind: "literal"; datatype: string; as: Representation }
+  /** `sh:nodeKind sh:IRI`, or `sh:class` that no shape targets */
+  | { kind: "iri" }
+  /** Any RDF term: nothing narrower could be derived */
+  | { kind: "term" }
+  /** A node described by a named shape (`sh:node`, a member of `sh:or`, ...) */
+  | { kind: "shape"; name: ShapeName }
+  /** A node described by a blank-node shape, which has no name to refer to */
+  | { kind: "inline"; shape: Shape }
+  /** `sh:or`, `sh:xone` */
+  | { kind: "union"; members: ValueType[] }
+  /** `sh:in` */
+  | { kind: "enum"; values: EnumValue[] };
+
+export type Cardinality =
+  /** `sh:minCount 1`, `sh:maxCount 1` */
+  | { kind: "one" }
+  /** `sh:maxCount 1` */
+  | { kind: "optional" }
+  | { kind: "many"; min: number; max: number | null };
+
+export interface Property {
+  name: string;
+  /** Predicate IRI. */
+  path: string;
+  cardinality: Cardinality;
+  value: ValueType;
+  /** `sh:` constraints on the property shape that the type does not express. */
+  untyped: string[];
+  /** Where the object of `sh:path` is written. */
+  source?: Range;
+}
+
+export interface Shape {
+  targetClasses: string[];
+  properties: Property[];
+  /** Property shapes that were left out, with the reason. */
+  skipped: string[];
+}
+
+export interface NamedShape extends Shape {
+  name: ShapeName;
+  iri: string;
+  label?: string;
+  /** Where the shape is declared. */
+  source?: Range;
+}
+
+export interface Model {
+  /** In source order. */
+  shapes: Record<ShapeName, NamedShape>;
+}
+
+/** Total, because a ShapeName can only come from the model it is looked up in. */
+export function shapeNamed(model: Model, name: ShapeName): NamedShape {
+  return model.shapes[name] as NamedShape;
+}

@@ -1,0 +1,176 @@
+// Model -> virtual TypeScript module, with span mappings back into the Turtle.
+//
+// runtime.ts reads values according to the same model. Each `switch` here
+// has a counterpart there, and both are exhaustive over the same union, so
+// adding a case to the model breaks the build until both handle it.
+
+import type { EnumValue, Model, Property, Range, Representation, Shape, ValueType } from "./ir.ts";
+import { SpanMapFeature, SpanMapKind, type SpanMapSegment } from "./protocol.ts";
+
+/** Import specifier of the runtime types, as seen from the importing project. */
+export const RUNTIME = "shacl-content-mapper/runtime";
+
+// Rename is left out: `BookShape` and `:BookShape` are spelled differently,
+// so a rename mapped back into the Turtle would corrupt it.
+const NAVIGATION =
+  SpanMapFeature.Hover |
+  SpanMapFeature.Definition |
+  SpanMapFeature.TypeDefinition |
+  SpanMapFeature.Implementation |
+  SpanMapFeature.References |
+  SpanMapFeature.DocumentHighlights |
+  SpanMapFeature.DocumentSymbols;
+
+export interface Emitted {
+  text: string;
+  /** In UTF-16 offsets, ordered by virtual start. */
+  mappings: SpanMapSegment[];
+}
+
+/** Text under construction, with the spans that link back to the Turtle. */
+export class Fragment {
+  text = "";
+  private marks: { at: number; length: number; source: Range }[] = [];
+
+  add(part: string | Fragment): this {
+    if (typeof part !== "string") {
+      for (const mark of part.marks) this.marks.push({ ...mark, at: mark.at + this.text.length });
+      part = part.text;
+    }
+    this.text += part;
+    return this;
+  }
+
+  /** Adds an identifier and links it to where it comes from in the Turtle. */
+  mapped(identifier: string, source: Range | undefined): this {
+    if (source) this.marks.push({ at: this.text.length, length: identifier.length, source });
+    return this.add(identifier);
+  }
+
+  finish(): Emitted {
+    return {
+      text: this.text,
+      mappings: this.marks.map(({ at, length, source }) => [
+        at,
+        length,
+        source.start,
+        source.end - source.start,
+        SpanMapKind.Atom,
+        NAVIGATION,
+      ]),
+    };
+  }
+}
+
+export function emitTypes(model: Model): Emitted {
+  const out = new Fragment();
+  if (Object.keys(model.shapes).length === 0) return out.add("export {};\n").finish();
+  out.add(`// Generated from SHACL shapes by shacl-content-mapper.\n`);
+  out.add(`import type * as $rt from ${JSON.stringify(RUNTIME)};\n`);
+
+  for (const shape of Object.values(model.shapes)) {
+    const doc = [shape.label, ...shape.targetClasses.map((cls) => `Targets <${cls}>`)]
+      .filter(Boolean)
+      .join(". ");
+    out
+      .add(`\n/** ${docText(doc || `<${shape.iri}>`)} */\nexport interface `)
+      .mapped(shape.name, shape.source);
+    out.add(` {\n  readonly $shape: ${JSON.stringify(shape.name)};\n  readonly $node: $rt.Term;\n`);
+    out.add(properties(shape, "  "));
+    out
+      .add(`}\nexport declare const `)
+      .mapped(shape.name, shape.source)
+      .add(`: $rt.Shape<${shape.name}>;\n`);
+  }
+  return out.finish();
+}
+
+function properties(shape: Shape, indent: string): Fragment {
+  const out = new Fragment();
+  for (const property of shape.properties) {
+    out.add(`${indent}/** ${docText(propertyDoc(property))} */\n${indent}readonly `);
+    out.mapped(propertyKey(property.name), property.source).add(`: `);
+    out.add(withCardinality(property, typeOf(property.value, indent))).add(`;\n`);
+  }
+  for (const reason of shape.skipped) out.add(`${indent}// Skipped: ${reason}\n`);
+  return out;
+}
+
+function propertyDoc({ path, untyped }: Property): string {
+  return untyped.length > 0
+    ? `<${path}>. Not expressed in this type: ${untyped.join(", ")}`
+    : `<${path}>`;
+}
+
+function withCardinality({ cardinality, value }: Property, type: Fragment): Fragment {
+  switch (cardinality.kind) {
+    case "one":
+      return type;
+    case "optional":
+      return type.add(" | undefined");
+    case "many": {
+      const compound = value.kind === "union" || value.kind === "enum";
+      return new Fragment()
+        .add(compound ? "readonly (" : "readonly ")
+        .add(type)
+        .add(compound ? ")[]" : "[]");
+    }
+  }
+}
+
+function typeOf(value: ValueType, indent: string): Fragment {
+  const out = new Fragment();
+  switch (value.kind) {
+    case "literal":
+      return out.add(REPRESENTATION_TYPES[value.as]);
+    case "iri":
+      return out.add("$rt.IRI");
+    case "term":
+      return out.add("$rt.Term");
+    case "shape":
+      return out.add(value.name);
+    case "inline":
+      out.add(`{\n${indent}  readonly $shape: null;\n${indent}  readonly $node: $rt.Term;\n`);
+      return out.add(properties(value.shape, `${indent}  `)).add(`${indent}}`);
+    case "enum":
+      return out.add(value.values.map(enumType).join(" | ") || "never");
+    case "union":
+      value.members.forEach((member, i) => out.add(i > 0 ? " | " : "").add(typeOf(member, indent)));
+      return value.members.length > 0 ? out : out.add("never");
+  }
+}
+
+const REPRESENTATION_TYPES: Record<Representation, string> = {
+  string: "string",
+  number: "number",
+  boolean: "boolean",
+  date: "$rt.DateValue",
+  langString: "$rt.LangString",
+  term: "$rt.Literal",
+};
+
+function enumType(value: EnumValue): string {
+  if (value.kind === "iri") return JSON.stringify(value.value);
+  switch (value.as) {
+    case "number":
+      return String(Number(value.value));
+    case "boolean":
+      return String(value.value === "true" || value.value === "1");
+    case "string":
+      return JSON.stringify(value.value);
+    case "date":
+    case "langString":
+    case "term":
+      // No literal type exists for these, so the enum widens to the representation.
+      return REPRESENTATION_TYPES[value.as];
+  }
+}
+
+export function propertyKey(name: string): string {
+  return /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(name) ? name : JSON.stringify(name);
+}
+
+/** Makes text safe inside a one-line doc comment. */
+export function docText(text: string): string {
+  return text.replace(/\s+/g, " ").trim().replaceAll("*/", "*\\/");
+}

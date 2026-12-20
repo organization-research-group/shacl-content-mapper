@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { transformShapes } from "../src/transform.ts";
+
+const fixture = (name: string) =>
+  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+
+test("types follow the SHACL constraints", () => {
+  const { text } = transformShapes(fixture("small.shapes.ttl"));
+  const expected = [
+    `readonly label: string;`, // minCount 1, maxCount 1
+    `readonly weight: number | undefined;`, // maxCount 1 only
+    `readonly tag: readonly $rt.LangString[];`, // no maxCount
+    `readonly status: "draft" | "final";`, // sh:in
+    `readonly size: number | string | undefined;`, // sh:or of datatypes
+    `readonly maker: MakerShape | undefined;`, // sh:class with exactly one shape targeting it
+    `readonly part: readonly WidgetShape[];`, // recursive sh:node
+    `readonly country: string;`, // inside the inline anonymous shape
+    `readonly homepage: readonly $rt.IRI[];`, // name collision -> path local names
+    `readonly docs: readonly $rt.IRI[];`,
+    `readonly fullName: string;`, // sh:name "Full name"
+    `// Skipped: anonymous property shape: only predicate paths are supported`,
+    `Not expressed in this type: sh:pattern`,
+    `export declare const WidgetShape: $rt.Shape<WidgetShape>;`,
+  ];
+  for (const line of expected) assert.ok(text.includes(line), `missing: ${line}\n\n${text}`);
+});
+
+test("shapes are exported in source order", () => {
+  const { text } = transformShapes(fixture("org.shapes.ttl"));
+  const names = [...text.matchAll(/^export interface (\w+)/gm)].map((match) => match[1]);
+  assert.deepEqual(names.slice(0, 4), [
+    "MeetingShape",
+    "AcademicArticleShape",
+    "ArticleShape",
+    "BookShape",
+  ]);
+  assert.match(
+    text,
+    /readonly involved: readonly \(AcademicArticleShape \| ArticleShape \| .* \| PersonShape\)\[\];/,
+  );
+});
+
+test("every mapping links an identifier to the token it came from", () => {
+  for (const name of ["small.shapes.ttl", "org.shapes.ttl"]) {
+    const source = fixture(name);
+    const { text, mappings } = transformShapes(source);
+    assert.ok(mappings && mappings.length > 0);
+    let previousEnd = 0;
+    for (const [virtualStart, virtualLength, originalStart, originalLength] of mappings) {
+      assert.ok(virtualStart >= previousEnd, "segments are ordered and disjoint in virtual space");
+      previousEnd = virtualStart + virtualLength;
+      const identifier = text.slice(virtualStart, previousEnd);
+      const token = source.slice(originalStart, originalStart + originalLength);
+      assert.match(identifier, /^[\p{L}_$][\p{L}\p{N}_$]*$/u);
+      // A prefixed name, an <IRI>, or the opening bracket of a blank node.
+      assert.match(
+        token,
+        /^([\w-]*:[\w.:-]+|<[^>]*>|\[)$/,
+        `${identifier} -> ${JSON.stringify(token)}`,
+      );
+    }
+    // Shape names map to their declaration; properties to the object of sh:path.
+    const pairs = mappings.map(
+      ([vs, vl, os, ol]) => `${text.slice(vs, vs + vl)} <- ${source.slice(os, os + ol)}`,
+    );
+    if (name === "org.shapes.ttl") {
+      assert.ok(pairs.includes("BookShape <- :BookShape"));
+      assert.ok(pairs.includes("title <- dc:title"));
+      assert.ok(pairs.includes("issuer <- bibo:issuer"));
+    }
+  }
+});
+
+test("a Turtle syntax error becomes a diagnostic at the offending token", () => {
+  const source = `@prefix sh: <http://www.w3.org/ns/shacl#> .\n<http://example.org/S> a sh:NodeShape ;\n  sh:property [ sh:path nope:thing ] .\n`;
+  const { text, diagnostics } = transformShapes(source);
+  assert.equal(text, "export {};\n");
+  assert.equal(diagnostics?.length, 1);
+  const [diagnostic] = diagnostics!;
+  assert.match(diagnostic!.messageText, /Undefined prefix "nope:"/);
+  assert.equal(
+    source.slice(diagnostic!.start, diagnostic!.start + diagnostic!.length),
+    "nope:thing",
+  );
+});
+
+test("offsets are converted when the host asks for UTF-8", () => {
+  const source = `@prefix sh: <http://www.w3.org/ns/shacl#> .\n# café ☕ 🧪\n<http://example.org/S> a sh:NodeShape ;\n  sh:property [ sh:path <http://example.org/p> ] .\n`;
+  const utf16 = transformShapes(source, "utf-16").mappings!;
+  const utf8 = transformShapes(source, "utf-8").mappings!;
+  const bytes = Buffer.from(source, "utf8");
+  utf16.forEach(([, , start, length], i) => {
+    const [, , byteStart, byteLength] = utf8[i]!;
+    assert.equal(
+      bytes.subarray(byteStart, byteStart + byteLength).toString("utf8"),
+      source.slice(start, start + length),
+    );
+  });
+});
+
+test("a file without shapes is an empty module", () => {
+  assert.equal(
+    transformShapes(`<http://example.org/a> <http://example.org/b> "c" .`).text,
+    "export {};\n",
+  );
+});

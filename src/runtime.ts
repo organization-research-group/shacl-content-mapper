@@ -1,0 +1,285 @@
+// The runtime half: the types the generated module refers to, and accessors
+// that read an RDF/JS dataset according to the model the types came from.
+//
+// An accessor checks what its type claims when it is read: cardinality, term
+// kind, datatype. Data that does not fit raises a ShapeError; it never
+// produces a value of the wrong type. Constraints that types cannot express
+// (sh:pattern, ranges, SPARQL) are not checked.
+
+import type { DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
+import { shapeNamed } from "./ir.ts";
+import type {
+  EnumValue,
+  Model,
+  Property,
+  Representation,
+  Shape as ShapeModel,
+  ValueType,
+} from "./ir.ts";
+
+export type { Literal, Model, Term };
+
+/** An IRI, as a string. */
+export type IRI = string;
+/** Value of an `xsd:dateTime` literal. */
+export type DateValue = Date;
+/** Value of an `rdf:langString` literal. */
+export interface LangString {
+  readonly value: string;
+  readonly language: string;
+}
+
+export interface Shape<T> {
+  readonly name: string;
+  readonly iri: IRI;
+  readonly targetClasses: readonly IRI[];
+  /** Wraps a node. Nothing is read until a property is accessed. */
+  from(dataset: DatasetCore, node: Term | IRI): T;
+  /** Wraps every node whose `rdf:type` is one of the target classes. */
+  all(dataset: DatasetCore): T[];
+}
+
+export class ShapeError extends Error {
+  override name = "ShapeError";
+}
+
+const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const DATASET = Symbol("dataset");
+
+/** What a shape object is underneath its generated interface. */
+interface Wrapped {
+  readonly $shape: string | null;
+  readonly $node: Term;
+  readonly [DATASET]: DatasetCore;
+}
+
+/** Model -> shape objects, keyed by exported name. */
+export function instantiate(model: Model): Record<string, Shape<unknown>> {
+  const prototypes = new Map<ShapeModel, object>();
+
+  function wrap(shape: ShapeModel, name: string | null, dataset: DatasetCore, node: Term): Wrapped {
+    let prototype = prototypes.get(shape);
+    if (!prototype) {
+      prototype = {};
+      for (const property of shape.properties)
+        Object.defineProperty(prototype, property.name, {
+          enumerable: true,
+          get(this: Wrapped) {
+            return read(
+              property,
+              this[DATASET],
+              this.$node,
+              `${name ?? "(anonymous shape)"}.${property.name}`,
+            );
+          },
+        });
+      prototypes.set(shape, prototype);
+    }
+    return Object.create(prototype, {
+      $shape: { value: name, enumerable: true },
+      $node: { value: node, enumerable: true },
+      [DATASET]: { value: dataset },
+    });
+  }
+
+  function read(
+    { path, cardinality, value }: Property,
+    dataset: DatasetCore,
+    node: Term,
+    property: string,
+  ): unknown {
+    const where = `${property} of <${node.value}>`;
+    const terms = [...dataset.match(node, namedNode(path), null)].map((quad) => quad.object);
+    const expect = (min: number, max: number) => {
+      if (terms.length < min || terms.length > max)
+        throw new ShapeError(
+          `${where}: expected ${describeCount(min, max)}, found ${terms.length}`,
+        );
+    };
+    const values = () => terms.map((term) => convert(term, value, dataset, where));
+    switch (cardinality.kind) {
+      case "one":
+        expect(1, 1);
+        return values()[0];
+      case "optional":
+        expect(0, 1);
+        return values()[0];
+      case "many":
+        expect(cardinality.min, cardinality.max ?? Infinity);
+        return values();
+    }
+  }
+
+  function convert(term: Term, type: ValueType, dataset: DatasetCore, where: string): unknown {
+    const mismatch = () =>
+      new ShapeError(`${where}: ${describeTerm(term)} is not ${expected(type)}`);
+    switch (type.kind) {
+      case "literal":
+        if (term.termType !== "Literal" || term.datatype.value !== type.datatype) throw mismatch();
+        return literalValue(term, type.as, where);
+      case "iri":
+        if (term.termType !== "NamedNode") throw mismatch();
+        return term.value;
+      case "term":
+        return term;
+      case "enum": {
+        if (term.termType === "Literal") {
+          const literals = type.values.filter((value) => value.kind === "literal");
+          const match = literals.find((value) => sameTerm(term, value));
+          if (match) return literalValue(term, match.as, where);
+        } else if (type.values.some((value) => sameTerm(term, value))) return term.value;
+        throw mismatch();
+      }
+      case "shape":
+        if (!isNode(term)) throw mismatch();
+        return wrap(shapeNamed(model, type.name), type.name, dataset, term);
+      case "inline":
+        if (!isNode(term)) throw mismatch();
+        return wrap(type.shape, null, dataset, term);
+      case "union": {
+        const member = type.members.find((candidate) => accepts(term, candidate, dataset));
+        if (!member) throw mismatch();
+        return convert(term, member, dataset, where);
+      }
+    }
+  }
+
+  /**
+   * Whether a union member claims a term, judged without reading the term's
+   * properties. Shapes are told apart by target class, the only cheap signal.
+   * A shape without one accepts any node.
+   */
+  function accepts(term: Term, type: ValueType, dataset: DatasetCore): boolean {
+    switch (type.kind) {
+      case "literal":
+        return term.termType === "Literal" && term.datatype.value === type.datatype;
+      case "iri":
+        return term.termType === "NamedNode";
+      case "term":
+        return true;
+      case "enum":
+        return type.values.some((value) => sameTerm(term, value));
+      case "union":
+        return type.members.some((member) => accepts(term, member, dataset));
+      case "shape":
+        return isNode(term) && hasTargetClass(term, shapeNamed(model, type.name), dataset);
+      case "inline":
+        return isNode(term) && hasTargetClass(term, type.shape, dataset);
+    }
+  }
+
+  function expected(type: ValueType): string {
+    switch (type.kind) {
+      case "literal":
+        return `a literal of datatype <${type.datatype}>`;
+      case "iri":
+        return "an IRI";
+      case "term":
+        return "a term";
+      case "enum":
+        return `one of ${type.values.map((value) => JSON.stringify(value.value)).join(", ")}`;
+      case "union":
+        return type.members.map(expected).join(", or ");
+      case "shape":
+        return `a node for ${type.name}${describeTargets(shapeNamed(model, type.name))}`;
+      case "inline":
+        return `a node for an anonymous shape${describeTargets(type.shape)}`;
+    }
+  }
+
+  return Object.fromEntries(
+    Object.values(model.shapes).map((shape): [string, Shape<unknown>] => [
+      shape.name,
+      {
+        name: shape.name,
+        iri: shape.iri,
+        targetClasses: shape.targetClasses,
+        from: (dataset, node) =>
+          wrap(shape, shape.name, dataset, typeof node === "string" ? namedNode(node) : node),
+        all(dataset) {
+          const nodes = new Map<string, Term>();
+          for (const cls of shape.targetClasses)
+            for (const { subject } of dataset.match(null, namedNode(RDF_TYPE), namedNode(cls)))
+              nodes.set(`${subject.termType} ${subject.value}`, subject);
+          return [...nodes.values()].map((node) => wrap(shape, shape.name, dataset, node));
+        },
+      },
+    ]),
+  );
+}
+
+function literalValue(term: Literal, as: Representation, where: string): unknown {
+  const invalid = (what: string) =>
+    new ShapeError(`${where}: ${describeTerm(term)} is not a valid ${what}`);
+  switch (as) {
+    case "string":
+      return term.value;
+    case "number": {
+      const number = Number(term.value);
+      if (term.value.trim() === "" || !Number.isFinite(number)) throw invalid("number");
+      return number;
+    }
+    case "boolean":
+      if (term.value === "true" || term.value === "1") return true;
+      if (term.value === "false" || term.value === "0") return false;
+      throw invalid("boolean");
+    case "date": {
+      const date = new Date(term.value);
+      if (Number.isNaN(date.getTime())) throw invalid("date");
+      return date;
+    }
+    case "langString":
+      return { value: term.value, language: term.language } satisfies LangString;
+    case "term":
+      return term;
+  }
+}
+
+const isNode = (term: Term) => term.termType === "NamedNode" || term.termType === "BlankNode";
+
+function hasTargetClass(node: Term, shape: ShapeModel, dataset: DatasetCore): boolean {
+  const { targetClasses } = shape;
+  return (
+    targetClasses.length === 0 ||
+    targetClasses.some((cls) => dataset.match(node, namedNode(RDF_TYPE), namedNode(cls)).size > 0)
+  );
+}
+
+function sameTerm(term: Term, value: EnumValue): boolean {
+  if (value.kind === "iri") return term.termType === "NamedNode" && term.value === value.value;
+  return (
+    term.termType === "Literal" &&
+    term.value === value.value &&
+    term.datatype.value === value.datatype &&
+    term.language === value.language
+  );
+}
+
+function describeCount(min: number, max: number): string {
+  if (min === max) return `exactly ${min} value(s)`;
+  return max === Infinity
+    ? `at least ${min} value(s)`
+    : min === 0
+      ? `at most ${max} value(s)`
+      : `${min} to ${max} values`;
+}
+
+function describeTerm(term: Term): string {
+  if (term.termType === "Literal") return `${JSON.stringify(term.value)}^^<${term.datatype.value}>`;
+  return term.termType === "BlankNode" ? `_:${term.value}` : `<${term.value}>`;
+}
+
+function describeTargets({ targetClasses }: ShapeModel): string {
+  return targetClasses.length > 0
+    ? ` (rdf:type ${targetClasses.map((cls) => `<${cls}>`).join(" or ")})`
+    : "";
+}
+
+/** A minimal RDF/JS NamedNode, so the runtime needs no data factory. */
+function namedNode(value: string): NamedNode {
+  return {
+    termType: "NamedNode",
+    value,
+    equals: (other) => other?.termType === "NamedNode" && other.value === value,
+  };
+}

@@ -4,7 +4,7 @@
 // has a counterpart there, and both are exhaustive over the same union, so
 // adding a case to the model breaks the build until both handle it.
 
-import { booleanOf, numberOf } from "./ir.ts";
+import { booleanOf, IDENTIFIER, numberOf } from "./ir.ts";
 import type {
   EnumValue,
   Model,
@@ -248,7 +248,7 @@ function enumType(value: EnumValue): string {
 }
 
 export function propertyKey(name: string): string {
-  return /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(name) ? name : JSON.stringify(name);
+  return IDENTIFIER.test(name) ? name : JSON.stringify(name);
 }
 
 /** Makes text safe inside a one-line doc comment. */

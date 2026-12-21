@@ -9,7 +9,7 @@
 // types cannot express (sh:pattern, ranges, SPARQL) are not checked.
 
 import type { BlankNode, DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
-import { booleanOf, numberOf, shapeNamed } from "./ir.ts";
+import { booleanOf, IDENTIFIER, numberOf, shapeNamed } from "./ir.ts";
 import type {
   Bounds,
   EnumValue,
@@ -139,7 +139,6 @@ const pathText = (path: readonly PathSegment[]) =>
         : `[${JSON.stringify(segment)}]`,
     )
     .join("");
-const IDENTIFIER = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 
 const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDFS = "http://www.w3.org/2000/01/rdf-schema#";
@@ -331,7 +330,7 @@ class Mapping {
   }
 
   private read({ path, cardinality, value }: Property, place: Place): unknown {
-    const terms = follow(this.dataset, path, [place.entry.object.$node], false);
+    const terms = follow(this.dataset, path, [place.entry.object.$node]);
     const expect = (bounds: Bounds) =>
       checkCount(terms.length, bounds, "value", (reason) => this.fail(place, reason));
     const values = () => terms.map((term) => this.convert(term, value, place));
@@ -385,8 +384,8 @@ class Mapping {
         const members: Term[] = [];
         const cells = new Set<string>();
         for (let cell = term; !isNil(cell);) {
-          const [first, ...otherFirsts] = follow(this.dataset, FIRST, [cell], false);
-          const [rest, ...otherRests] = follow(this.dataset, REST, [cell], false);
+          const [first, ...otherFirsts] = follow(this.dataset, FIRST, [cell]);
+          const [rest, ...otherRests] = follow(this.dataset, REST, [cell]);
           if (
             !first ||
             !rest ||
@@ -455,7 +454,7 @@ class Mapping {
           "exact",
         );
       case "list":
-        return when(isNil(term) || follow(this.dataset, FIRST, [term], false).length > 0, "list");
+        return when(isNil(term) || follow(this.dataset, FIRST, [term]).length > 0, "list");
       case "union":
         return this.choose(term, type.members)?.fit;
       case "shape":
@@ -513,8 +512,11 @@ function plain(value: unknown, above: readonly Mapped[]): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, plain(each, below)]));
 }
 
-/** The value nodes of a path: every node reached from `starts`, once each. */
-function follow(dataset: DatasetCore, path: Path, starts: Term[], backwards: boolean): Term[] {
+/**
+ * The value nodes of a path: every node reached from `starts`, once each.
+ * Backwards, the nodes that the path leads from to `starts`.
+ */
+function follow(dataset: DatasetCore, path: Path, starts: Term[], backwards = false): Term[] {
   switch (path.kind) {
     case "predicate": {
       const predicate = namedNode(path.iri);
@@ -650,9 +652,9 @@ function targetFit(
   // A class is an IRI. A literal that spells one is not it.
   const targeted = (classes: Term[]) =>
     classes.some((cls) => cls.termType === "NamedNode" && targetClasses.includes(cls.value));
-  const types = follow(dataset, TYPE, [term], false);
+  const types = follow(dataset, TYPE, [term]);
   if (targeted(types)) return "exact";
-  const above = follow(dataset, { kind: "oneOrMore", path: SUBCLASS_OF }, types, false);
+  const above = follow(dataset, { kind: "oneOrMore", path: SUBCLASS_OF }, types);
   return targeted(above) ? "inherited" : undefined;
 }
 

@@ -146,6 +146,12 @@ export interface Model {
   shapes: Record<ShapeName, NamedShape>;
 }
 
+/**
+ * A property name that is written without quotes: as a key in the generated
+ * type, and after a dot in the path of an error.
+ */
+export const IDENTIFIER = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
+
 /** Total, because a ShapeName can only come from the model it is looked up in. */
 export function shapeNamed(model: Model, name: ShapeName): NamedShape {
   return model.shapes[name] as NamedShape;

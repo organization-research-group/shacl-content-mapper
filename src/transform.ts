@@ -6,6 +6,9 @@ import { buildModel } from "./model.ts";
 import type { PositionEncoding, TransformResult } from "./protocol.ts";
 import { parseTurtle, type ParsedTurtle } from "./turtle.ts";
 
+/** Whether a file is one that the mapper claims, by extension. Keep in sync with package.json. */
+export const isShapesFile = (fileName: string) => fileName.endsWith(".shapes.ttl");
+
 /** Shown as `shacl1`. */
 const TURTLE_SYNTAX_ERROR = 1;
 

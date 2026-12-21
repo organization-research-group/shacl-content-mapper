@@ -48,7 +48,7 @@ test("speaks the content mapper protocol over stdio", async (t) => {
   await once(child, "exit");
 });
 
-test("a transform that fails unexpectedly is an internal error, and the next request is answered", async (t) => {
+test("a request that is refused or fails has the error code for its reason, and the next one is answered", async (t) => {
   const { request } = start(t);
   await request("initialize", { positionEncodings: ["utf-16"] });
 
@@ -62,6 +62,17 @@ test("a transform that fails unexpectedly is an internal error, and the next req
   const unparsed = await request("transform", { ...shapes, content: `${PREFIXES}ex:Thing a .` });
   assert.equal(unparsed.error, undefined);
   assert.equal(unparsed.result.diagnostics.length, 1);
+
+  // Another kind of file is not guessed at. The request is what is wrong.
+  for (const fileName of ["/project/x.ttl", "/project/shapes.ttl.bak", ""]) {
+    const refused = await request("transform", { ...shapes, fileName });
+    assert.equal(refused.result, undefined, fileName);
+    assert.equal(refused.error.code, -32602, fileName);
+  }
+  assert.match(
+    (await request("transform", { ...shapes, fileName: "x.ttl" })).error.message,
+    /x\.ttl/,
+  );
 
   assert.match((await request("transform", shapes)).result.text, /export interface ThingShape \{/);
   // Only a method that does not exist is reported as one.

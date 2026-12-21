@@ -9,7 +9,7 @@ import type {
   PositionEncoding,
   TransformParams,
 } from "./protocol.ts";
-import { transformShapes } from "./transform.ts";
+import { isShapesFile, transformShapes } from "./transform.ts";
 
 interface Request {
   id: string | number;
@@ -19,6 +19,7 @@ interface Request {
 
 // JSON-RPC error codes.
 const METHOD_NOT_FOUND = -32601;
+const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
 
 /** A request that is refused, with the code that says why. Anything else thrown is a fault of the mapper. */
@@ -45,8 +46,13 @@ function handle({ method, params }: Request): unknown {
       return {} satisfies OpenProjectResult;
     case "closeProject":
       return null;
-    case "transform":
-      return transformShapes((params as TransformParams).content, encoding);
+    case "transform": {
+      const { fileName, content } = params as TransformParams;
+      // The host only sends files with a claimed extension, so another one is a mistake in the request.
+      if (!isShapesFile(fileName))
+        throw new RequestError(INVALID_PARAMS, `Not a .shapes.ttl file: ${fileName}`);
+      return transformShapes(content, encoding);
+    }
     default:
       throw new RequestError(METHOD_NOT_FOUND, `Method not found: ${method}`);
   }

@@ -52,11 +52,48 @@ test("a request that is refused or fails has the error code for its reason, and 
   const { request } = start(t);
   await request("initialize", { positionEncodings: ["utf-16"] });
 
-  // The host sends the content as a string. Anything else fails inside the transform.
-  const failed = await request("transform", { ...shapes, content: 42 });
+  // Shapes nested deeper than the stack is a limit of the mapper. Nothing is wrong with the request.
+  const depth = 20_000;
+  const nested = `${"[ sh:path ex:p ; sh:property ".repeat(depth)}[ sh:path ex:p ]${" ]".repeat(depth)}`;
+  const failed = await request("transform", {
+    ...shapes,
+    content: `${PREFIXES}ex:S a sh:NodeShape ; sh:property ${nested} .\n`,
+  });
   assert.equal(failed.result, undefined);
   assert.equal(failed.error.code, -32603);
-  assert.match(failed.error.message, /TypeError/);
+  assert.match(failed.error.message, /RangeError/);
+
+  // Params that are not what the method takes are the request's fault, whatever is wrong with them.
+  for (const [method, params, named] of [
+    ["transform", { ...shapes, content: 42 }, /content/],
+    ["transform", { ...shapes, content: undefined }, /content/],
+    ["transform", { ...shapes, fileName: ["x.shapes.ttl"] }, /fileName/],
+    ["transform", null, /params/],
+    ["transform", "x.shapes.ttl", /params/],
+    ["transform", [shapes], /params/],
+    ["initialize", {}, /positionEncodings/],
+    ["initialize", { positionEncodings: "utf-16" }, /positionEncodings/],
+    ["initialize", undefined, /params/],
+  ] as const) {
+    const refused = await request(method, params);
+    const sent = `${method} ${JSON.stringify(params)}`;
+    assert.equal(refused.result, undefined, sent);
+    assert.equal(refused.error.code, -32602, sent);
+    assert.match(refused.error.message, named, sent);
+  }
+  // An encoding the mapper does not know is passed over, and the fields it does not read are not checked.
+  assert.deepEqual(
+    (await request("initialize", { positionEncodings: [16, "utf-32", "utf-8"], locale: 7 })).result,
+    { positionEncoding: "utf-8", diagnosticSource: "shacl" },
+  );
+  assert.deepEqual((await request("initialize", { positionEncodings: ["utf-16"] })).result, {
+    positionEncoding: "utf-16",
+    diagnosticSource: "shacl",
+  });
+  assert.equal(
+    (await request("transform", { fileName: shapes.fileName, content: shapes.content })).error,
+    undefined,
+  );
 
   // Turtle that does not parse is not a failure of the mapper: it is a diagnostic.
   const unparsed = await request("transform", { ...shapes, content: `${PREFIXES}ex:Thing a .` });

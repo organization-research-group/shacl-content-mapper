@@ -22,7 +22,10 @@ const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
 
-/** A request that is refused, with the code that says why. Anything else thrown is a fault of the mapper. */
+/**
+ * A request that is refused, with the code that says why. Anything else
+ * thrown is a fault of the mapper: an internal error.
+ */
 class RequestError extends Error {
   readonly code: number;
   constructor(code: number, message: string) {
@@ -31,15 +34,41 @@ class RequestError extends Error {
   }
 }
 
+const invalid = (message: string) => new RequestError(INVALID_PARAMS, message);
+
+/** The params of a request as an object. What its fields hold is still to be checked. */
+function fields(method: string, params: unknown): Record<string, unknown> {
+  if (typeof params !== "object" || params === null || Array.isArray(params))
+    throw invalid(`The params of ${method} are not an object`);
+  return { ...params };
+}
+
+// The params are whatever the host sent. Each method checks the fields it reads, and no others.
+
+function initializeParams(params: unknown): Pick<InitializeParams, "positionEncodings"> {
+  const { positionEncodings } = fields("initialize", params);
+  if (!Array.isArray(positionEncodings))
+    throw invalid("positionEncodings of initialize is not an array");
+  // An encoding this mapper does not know is one it will not choose.
+  return {
+    positionEncodings: positionEncodings.filter((each) => each === "utf-8" || each === "utf-16"),
+  };
+}
+
+function transformParams(params: unknown): Pick<TransformParams, "fileName" | "content"> {
+  const { fileName, content } = fields("transform", params);
+  if (typeof fileName !== "string") throw invalid("fileName of transform is not a string");
+  if (typeof content !== "string") throw invalid("content of transform is not a string");
+  return { fileName, content };
+}
+
 let encoding: PositionEncoding = "utf-16";
 
 function handle({ method, params }: Request): unknown {
   switch (method) {
     case "initialize":
       // JavaScript strings are UTF-16, so prefer it and convert otherwise.
-      encoding = (params as InitializeParams).positionEncodings.includes("utf-16")
-        ? "utf-16"
-        : "utf-8";
+      encoding = initializeParams(params).positionEncodings.includes("utf-16") ? "utf-16" : "utf-8";
       return { positionEncoding: encoding, diagnosticSource: "shacl" } satisfies InitializeResult;
     case "openProject":
       // Mapper options from tsconfig.json arrive here. None are defined yet.
@@ -47,10 +76,9 @@ function handle({ method, params }: Request): unknown {
     case "closeProject":
       return null;
     case "transform": {
-      const { fileName, content } = params as TransformParams;
+      const { fileName, content } = transformParams(params);
       // The host only sends files with a claimed extension, so another one is a mistake in the request.
-      if (!isShapesFile(fileName))
-        throw new RequestError(INVALID_PARAMS, `Not a .shapes.ttl file: ${fileName}`);
+      if (!isShapesFile(fileName)) throw invalid(`Not a .shapes.ttl file: ${fileName}`);
       return transformShapes(content, encoding);
     }
     default:

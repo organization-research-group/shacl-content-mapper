@@ -8,21 +8,17 @@
 // ShapeError; it never produces a value of the wrong type. Constraints that
 // types cannot express (sh:pattern, ranges, SPARQL) are not checked.
 
-import type { BlankNode, DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
+import type { BlankNode, DatasetCore, Literal, Term } from "@rdfjs/types";
 import { booleanOf, numberOf, shapeOf } from "./ir.ts";
 import type {
   Bounds,
-  EnumValue,
   Model,
   NamedShape,
-  NodeKind,
-  Path,
   Property,
   Representation,
   Shape as ShapeModel,
   ValueType,
 } from "./ir.ts";
-import { RDF, RDFS } from "./namespaces.ts";
 import {
   describeBounds,
   describeKinds,
@@ -31,6 +27,20 @@ import {
   shapeError,
 } from "./runtime/errors.ts";
 import type { Fail, Failed, MappingResult, PathSegment, Result } from "./runtime/errors.ts";
+import {
+  CLASSES,
+  FIRST,
+  SUBCLASS_OF,
+  TYPE,
+  follow,
+  isNil,
+  isNode,
+  isOfKind,
+  listMembers,
+  namedNode,
+  sameTerm,
+  termKey,
+} from "./runtime/paths.ts";
 
 export type { BlankNode, Literal, Model, Term };
 export { ShapeError } from "./runtime/errors.ts";
@@ -72,16 +82,6 @@ class Failure {
     this.failed = failed;
   }
 }
-
-const TYPE: Path = { kind: "predicate", iri: RDF + "type" };
-const SUBCLASS_OF: Path = { kind: "predicate", iri: RDFS + "subClassOf" };
-/** From a node to the classes it is an instance of, as SHACL has it: its types and every class above them. */
-const CLASSES: Path = {
-  kind: "sequence",
-  paths: [TYPE, { kind: "zeroOrMore", path: SUBCLASS_OF }],
-};
-const FIRST: Path = { kind: "predicate", iri: RDF + "first" };
-const REST: Path = { kind: "predicate", iri: RDF + "rest" };
 
 /** What a shape makes of a node: the two fields every such object has, then one per property. */
 type Mapped = { $shape: string | null; $node: Term; [property: string]: unknown };
@@ -400,84 +400,6 @@ function plain(value: unknown, above: readonly Mapped[]): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, plain(each, below)]));
 }
 
-/**
- * The value nodes of a path: every node reached from `starts`, once each.
- * Backwards, the nodes that the path leads from to `starts`.
- */
-function follow(dataset: DatasetCore, path: Path, starts: Term[], backwards = false): Term[] {
-  switch (path.kind) {
-    case "predicate": {
-      const predicate = namedNode(path.iri);
-      return distinct(
-        starts.flatMap((start) =>
-          backwards
-            ? [...dataset.match(null, predicate, start)].map((quad) => quad.subject)
-            : // A literal has no outgoing triples.
-              start.termType === "Literal"
-              ? []
-              : [...dataset.match(start, predicate, null)].map((quad) => quad.object),
-        ),
-      );
-    }
-    case "inverse":
-      return follow(dataset, path.path, starts, !backwards);
-    case "sequence":
-      return (backwards ? [...path.paths].reverse() : path.paths).reduce(
-        (nodes, part) => follow(dataset, part, nodes, backwards),
-        starts,
-      );
-    case "alternative":
-      return distinct(path.paths.flatMap((option) => follow(dataset, option, starts, backwards)));
-    case "zeroOrOne":
-    case "zeroOrMore":
-    case "oneOrMore": {
-      const step = (from: Term[]) => follow(dataset, path.path, from, backwards);
-      if (path.kind === "zeroOrOne") return distinct([...starts, ...step(starts)]);
-      return closure(path.kind === "zeroOrMore" ? starts : step(starts), step);
-    }
-  }
-}
-
-/**
- * The members of an RDF list, in order and with any that are repeated. There
- * are none to give if the list is not well formed: a cell without exactly one
- * first and one rest, or one that the list comes back to.
- */
-function listMembers(dataset: DatasetCore, head: Term): Term[] | undefined {
-  const members: Term[] = [];
-  const cells = new Set<string>();
-  for (let cell = head; !isNil(cell);) {
-    const [first, ...otherFirsts] = follow(dataset, FIRST, [cell]);
-    const [rest, ...otherRests] = follow(dataset, REST, [cell]);
-    const wellFormed = first && rest && otherFirsts.length + otherRests.length === 0;
-    if (!wellFormed || cells.has(termKey(cell))) return undefined;
-    cells.add(termKey(cell));
-    members.push(first);
-    cell = rest;
-  }
-  return members;
-}
-
-/** `seed` plus everything reachable from it by repeating `step`. Terminates on cycles. */
-function closure(seed: Term[], step: (from: Term[]) => Term[]): Term[] {
-  const reached = distinct(seed);
-  const seen = new Set(reached.map(termKey));
-  for (let frontier = reached; frontier.length > 0;) {
-    frontier = step(frontier).filter((term) => !seen.has(termKey(term)));
-    for (const term of frontier) seen.add(termKey(term));
-    reached.push(...frontier);
-  }
-  return reached;
-}
-
-const termKey = (term: Term) =>
-  term.termType === "Literal"
-    ? `${term.value} ${term.datatype.value} ${term.language}`
-    : `${term.termType} ${term.value}`;
-const distinct = (terms: Term[]) => [
-  ...new Map(terms.map((term) => [termKey(term), term])).values(),
-];
-
 function literalValue(term: Literal, as: Representation, fail: Fail): unknown {
   const invalid = (what: string) => fail(`${describeTerm(term)} is not a valid ${what}`);
   switch (as) {
@@ -537,9 +459,6 @@ function dateTime(lexical: string, zoneRequired: boolean): Date | undefined {
   return exists && inRange && !Number.isNaN(date.getTime()) ? date : undefined;
 }
 
-const isNode = (term: Term) => term.termType === "NamedNode" || term.termType === "BlankNode";
-const isNil = (term: Term) => term.termType === "NamedNode" && term.value === RDF + "nil";
-
 /**
  * The ways a union member can claim a term, from the closest. A literal of the
  * member's datatype, one of its enumerated values or a node whose type is its
@@ -566,30 +485,8 @@ function targetFit(
   return targeted(above) ? "inherited" : undefined;
 }
 
-const isOfKind = (term: Term, kinds: readonly NodeKind[]) =>
-  kinds.some((kind) => kind === term.termType);
-
-function sameTerm(term: Term, value: EnumValue): boolean {
-  if (value.kind === "iri") return term.termType === "NamedNode" && term.value === value.value;
-  return (
-    term.termType === "Literal" &&
-    term.value === value.value &&
-    term.datatype.value === value.datatype &&
-    term.language === value.language
-  );
-}
-
 /** Stops the mapping unless what was found is within the bounds. `of` names what was counted. */
 function checkCount(found: number, bounds: Bounds, of: string, fail: Fail): void {
   if (found < bounds.min || found > (bounds.max ?? Infinity))
     fail(`expected ${describeBounds(bounds, of)}, found ${found}`);
-}
-
-/** A minimal RDF/JS NamedNode, so the runtime needs no data factory. */
-function namedNode(value: string): NamedNode {
-  return {
-    termType: "NamedNode",
-    value,
-    equals: (other) => other?.termType === "NamedNode" && other.value === value,
-  };
 }

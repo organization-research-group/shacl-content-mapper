@@ -1,7 +1,8 @@
 // Turtle source -> the result of a `transform` request (for the compiler),
 // or the source of an ES module (for the runtime).
 
-import { emitTypes, type Emitted } from "./emit.ts";
+import { emitTypes } from "./emit.ts";
+import type { Emitted } from "./fragment.ts";
 import type { Range } from "../ir.ts";
 import { buildModel, SchemaError } from "./shacl.ts";
 import type { PositionEncoding, TransformResult } from "../protocol.ts";

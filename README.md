@@ -4,8 +4,15 @@ A TypeScript 7.1 [content mapper](https://www.typescriptlang.org/docs/handbook/c
 for RDF. Import SHACL shapes written in Turtle and get types for them, plus a
 runtime built from the same model. Nothing is generated on disk.
 
-This is a prototype. [docs/coverage.md](docs/coverage.md) lists what is and
-is not supported, and [docs/plan.md](docs/plan.md) what comes next.
+> **Our goal is for every successful mapping to return a fully materialized,
+> type-safe object.** The mapper checks what it needs to construct the
+> generated TypeScript representation, following SHACL semantics wherever
+> possible. Mapping success makes no claim about SHACL conformance.
+
+**Today the prototype checks properties on read.** A getter can still
+throw `ShapeError`. The [plan](docs/plan.md) moves those checks into
+`from()` and `all()` and adds `safeFrom()` and `safeAll()` for callers
+who want mapping errors returned as data.
 
 <!-- prettier-ignore -->
 ```ts
@@ -18,6 +25,29 @@ for (const record of RecordShape.all(store)) {
   record.titel;   // compile error
 }
 ```
+
+## Mapping and SHACL validation
+
+The mapper answers “Can I represent this data as the generated TypeScript
+type?” A separate validator answers “Does the data conform to the shapes?”
+The mapper runs without a validation engine.
+
+| Constraint                   | Mapper today                                        | [SHACL validator](https://www.w3.org/TR/shacl/)                |
+| ---------------------------- | --------------------------------------------------- | -------------------------------------------------------------- |
+| `sh:minCount`, `sh:maxCount` | Counts distinct value nodes for mapped properties   | Counts distinct value nodes for all applicable property shapes |
+| `sh:datatype`                | Checks datatype and converts supported literals     | Checks datatype and applicable lexical rules                   |
+| `sh:nodeKind`                | Checks `sh:IRI`                                     | Checks all six kinds                                           |
+| `sh:in`                      | Checks membership and converts the value            | Checks membership                                              |
+| `sh:node`                    | Wraps the node and checks nested properties as read | Checks conformance to the referenced shape                     |
+| `sh:or`                      | Selects a union member                              | Requires at least one conforming member                        |
+| `sh:xone`                    | Selects a union member                              | Requires exactly one conforming member                         |
+| `sh:pattern`, `sh:closed`    | Leaves these unchecked                              | Checks the pattern or allowed predicates                       |
+| `sh:sparql`                  | Outside scope                                       | Requires SHACL-SPARQL support                                  |
+
+A title can map to a string even if it fails a pattern. Conversely, a
+publisher can satisfy a union member's constraints yet lack the `rdf:type`
+the mapper uses to select that member. See [coverage](docs/coverage.md)
+for supported constraints and limitations.
 
 ## Run it
 
@@ -167,8 +197,9 @@ That gives `authorList: readonly PersonShape[] | undefined`, in list order.
 
 ### Unions
 
-In a union, shapes are told apart by `sh:targetClass`. This is stricter than
-SHACL, which only requires a value to conform to one member.
+In a union, the mapper uses `sh:targetClass` to distinguish shapes.
+It picks the first member that accepts the value. A shape with no target
+class accepts any IRI or blank node, so put it last.
 
 ## Editor support
 

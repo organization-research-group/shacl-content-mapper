@@ -1,9 +1,12 @@
 # Coverage
 
-A box is ticked when both halves exist: the generated type and the check
-made when a property is read. Partial support is unticked, with a note.
-The list also records constraints outside the scope of mapping. Use a
-separate SHACL validator to check conformance across the dataset.
+A tick means the mapper supports the stated behavior today. For a mapped
+property that includes both its generated type and runtime conversion.
+The prototype checks properties lazily. [Step 1 of the plan](plan.md)
+moves those checks to object construction.
+
+An empty box marks a mapping or tooling gap. Checks that only establish
+conformance are listed [separately](#external-validation).
 Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/).
 
 ## SHACL Core
@@ -17,9 +20,8 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 - [ ] `sh:targetClass`, several per shape. Used by `all()` and to tell union members apart. Partial: instances of subclasses are not included
 - [x] Implicit class targets (a shape that is also an `rdfs:Class`)
 - [ ] `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`
-- [x] `sh:deactivated` on property shapes
+- [ ] `sh:deactivated` on property shapes. Top-level properties are filtered, but deactivated list-member shapes can still determine the type
 - [ ] `sh:deactivated` on node shapes
-- [ ] `sh:severity`, `sh:message`
 - [ ] Constraints directly on a node shape (`sh:datatype`, `sh:or`, `sh:in`, … without `sh:property`). Ignored silently
 
 ### Property shapes and paths (§2.3)
@@ -45,7 +47,8 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 ### Names and documentation
 
 - [x] `sh:name` as the property name, else the path's local name
-- [x] Name collisions within a shape (both fall back to the path's local name, then to the predicate as written, such as `dc:title`)
+- [x] Distinct predicates with the same local name fall back to the predicate as written, such as `dc:title`
+- [ ] Stable numbering for repeated properties when a generated suffix collides with another field
 - [x] `rdfs:label` of a node shape in its doc comment
 - [ ] `sh:description` in the property's doc comment
 - [ ] Language-tagged `sh:name` (the first literal is used)
@@ -54,59 +57,60 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 ### Value type (§4.1)
 
 - [x] `sh:datatype` with `xsd:string`, `xsd:anyURI`, `xsd:boolean`, the common numeric types, `xsd:dateTime`. The lexical form is checked. A dateTime without a timezone is read as UTC
-- [ ] The bounds of the derived integer types (`xsd:int`, `xsd:nonNegativeInteger`, …). They are read as `xsd:integer`
 - [x] `sh:datatype rdf:langString`
 - [x] Any other `sh:datatype`, as an RDF/JS `Literal`. The lexical form is not checked
 - [ ] `xsd:date`, `xsd:time`, `xsd:gYear`, durations as something better than a `Literal`
 - [ ] Integers beyond `Number.MAX_SAFE_INTEGER`
-- [ ] `sh:class`. Partial: typed as the one shape that targets the class, else as an IRI. `rdf:type` is not checked, subclasses are not considered, and a blank node is rejected when no shape targets the class
+- [x] `sh:class` maps to the shape when exactly one shape targets the class
+- [ ] `sh:class` with zero or multiple target shapes currently maps to an IRI string and rejects blank nodes
 - [ ] `sh:nodeKind`. Partial: only `sh:IRI`, alone or beside another constraint. The other kinds are not checked, and alone become `Term`
 
 ### Cardinality (§4.2)
 
-- [x] `sh:minCount`
-- [x] `sh:maxCount`
-
-### Value range (§4.3)
-
-- [ ] `sh:minInclusive`, `sh:minExclusive`, `sh:maxInclusive`, `sh:maxExclusive`
-
-### String-based (§4.4)
-
-- [ ] `sh:minLength`, `sh:maxLength`
-- [ ] `sh:pattern`, `sh:flags`
-- [ ] `sh:languageIn`
-- [ ] `sh:uniqueLang`
-
-### Property pair (§4.5)
-
-- [ ] `sh:equals`, `sh:disjoint`, `sh:lessThan`, `sh:lessThanOrEquals`
+- [x] `sh:minCount` and `sh:maxCount` count distinct value nodes on mapped paths. Counts on nested list members are tracked above.
 
 ### Logical (§4.6)
 
 - [x] `sh:or` of shapes, datatypes, or both
-- [ ] `sh:xone`. Partial: a union like `sh:or`; "exactly one" is not enforced
-- [ ] Union members without a target class. Partial: such a member accepts any node, so it shadows the members after it
+- [x] `sh:xone` maps to a union with the same member selection as `sh:or`
+- [ ] Union precedence. A broad match such as `Term` or a targetless shape can hide a more specific member later in the list
 - [ ] `sh:and`
-- [ ] `sh:not`
 
 ### Shape-based (§4.7)
 
 - [x] `sh:node` to a named shape, including recursion
 - [x] `sh:node` to a blank-node shape, as an inline object type
 - [ ] A blank-node shape that refers to itself. Partial: the inner reference becomes `Term`
-- [ ] `sh:qualifiedValueShape`, `sh:qualifiedMinCount`, `sh:qualifiedMaxCount`
 
 ### Other (§4.8)
 
-- [x] `sh:in` with literals and IRIs
-- [ ] `sh:hasValue`
-- [ ] `sh:closed`, `sh:ignoredProperties`
+- [x] `sh:in` with literals and IRIs maps to an enumeration
+- [ ] Non-finite numeric members of `sh:in` can produce invalid TypeScript
 
-An unsupported `sh:` predicate on a property shape is named in the
-property's doc comment. So is a supported one that was passed over because
-another constraint decided the type, such as `sh:class` beside `sh:node`, or
-that has a second value.
+Property doc comments list constraints omitted from the type, including
+extra values of a deciding constraint. Some unsupported node kinds and
+nested list counts are still omitted silently.
+
+## External validation
+
+Use a separate validator for these checks. The mapper may use a constraint
+to choose a representation without testing full conformance.
+
+- **Class and datatype (§4.1).** Class membership, including inferred
+  membership, and bounds on derived integers. The mapper uses target
+  classes to choose objects and represents supported integer types as
+  numbers.
+- **Value ranges and strings (§§4.3–4.4).** Inclusive and exclusive
+  bounds, length limits, patterns, flags, language filters and unique
+  language tags.
+- **Property pairs (§4.5).** `sh:equals`, `sh:disjoint`, `sh:lessThan`
+  and `sh:lessThanOrEquals`.
+- **Logical and shape checks (§§4.6–4.7).** Whether at least one
+  (`sh:or`) or exactly one (`sh:xone`) member conforms, `sh:not` and
+  qualified value counts.
+- **Other constraints (§4.8).** `sh:closed`, `sh:ignoredProperties` and
+  `sh:hasValue`. The mapper currently derives no type from `sh:hasValue`.
+- **Reporting (§2).** `sh:severity` and `sh:message`.
 
 ## Beyond SHACL Core
 
@@ -127,7 +131,8 @@ that has a second value.
 - [ ] Mapper options from `tsconfig.json`
 - [ ] `dynamicConfig` and `watchedFiles`
 - [ ] A bundler plugin
-- [ ] Caching of property reads
+- [ ] Eager snapshots with shared objects and per-call failure caching
+- [ ] `safeFrom()` and `safeAll()` return mapping errors as data
 - [ ] An editor extension that hands `.ttl` files to the TypeScript language server
 
 See [plan.md](plan.md) for the mapping features planned next.

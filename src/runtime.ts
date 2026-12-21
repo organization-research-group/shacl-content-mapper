@@ -44,7 +44,10 @@ export class ShapeError extends Error {
   override name = "ShapeError";
 }
 
-const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+const RDF_TYPE = RDF + "type";
+const FIRST: Path = { kind: "predicate", iri: RDF + "first" };
+const REST: Path = { kind: "predicate", iri: RDF + "rest" };
 const DATASET = Symbol("dataset");
 
 /** What a shape object is underneath its generated interface. */
@@ -137,6 +140,25 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
       case "inline":
         if (!isNode(term)) throw mismatch();
         return wrap(type.shape, null, dataset, term);
+      case "list": {
+        const members: unknown[] = [];
+        const cells = new Set<string>();
+        for (let cell = term; !isNil(cell);) {
+          const [first, ...otherFirsts] = follow(dataset, FIRST, [cell], false);
+          const [rest, ...otherRests] = follow(dataset, REST, [cell], false);
+          if (
+            !first ||
+            !rest ||
+            otherFirsts.length + otherRests.length > 0 ||
+            cells.has(termKey(cell))
+          )
+            throw new ShapeError(`${where}: ${describeTerm(term)} is not a well-formed RDF list`);
+          cells.add(termKey(cell));
+          members.push(convert(first, type.member, dataset, where));
+          cell = rest;
+        }
+        return members;
+      }
       case "union": {
         const member = type.members.find((candidate) => accepts(term, candidate, dataset));
         if (!member) throw mismatch();
@@ -160,6 +182,8 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
         return true;
       case "enum":
         return type.values.some((value) => sameTerm(term, value));
+      case "list":
+        return isNil(term) || follow(dataset, FIRST, [term], false).length > 0;
       case "union":
         return type.members.some((member) => accepts(term, member, dataset));
       case "shape":
@@ -179,6 +203,8 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
         return "a term";
       case "enum":
         return `one of ${type.values.map((value) => JSON.stringify(value.value)).join(", ")}`;
+      case "list":
+        return `an RDF list of ${expected(type.member)}`;
       case "union":
         return type.members.map(expected).join(", or ");
       case "shape":
@@ -292,6 +318,7 @@ function literalValue(term: Literal, as: Representation, where: string): unknown
 }
 
 const isNode = (term: Term) => term.termType === "NamedNode" || term.termType === "BlankNode";
+const isNil = (term: Term) => term.termType === "NamedNode" && term.value === RDF + "nil";
 
 function hasTargetClass(node: Term, shape: ShapeModel, dataset: DatasetCore): boolean {
   const { targetClasses } = shape;

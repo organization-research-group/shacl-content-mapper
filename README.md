@@ -72,20 +72,21 @@ does not fit raises a `ShapeError` at the property that is wrong.
 
 ## Shapes
 
-| SHACL                            | Type                                          | Checked on read                     |
-| -------------------------------- | --------------------------------------------- | ----------------------------------- |
-| `sh:minCount 1`, `sh:maxCount 1` | `T`                                           | exactly one value                   |
-| `sh:maxCount 1`                  | `T \| undefined`                              | at most one value                   |
-| otherwise                        | `readonly T[]`                                | `sh:minCount`, `sh:maxCount`        |
-| `sh:datatype`, common XSD types  | `string`, `number`, `boolean`, `Date`         | datatype, lexical form              |
-| `sh:datatype rdf:langString`     | `LangString`                                  | datatype                            |
-| `sh:datatype`, anything else     | RDF/JS `Literal`                              | datatype                            |
-| `sh:node`                        | the shape's interface                         | value is an IRI or blank node       |
-| `sh:or`, `sh:xone`               | union                                         | first member that accepts the value |
-| `sh:in`                          | union of literal types                        | membership                          |
-| `sh:class`                       | the one shape targeting the class, else `IRI` | term kind                           |
-| `sh:nodeKind sh:IRI`             | `IRI`                                         | value is an IRI                     |
-| none of these                    | RDF/JS `Term`                                 | nothing                             |
+| SHACL                                          | Type                                          | Checked on read                     |
+| ---------------------------------------------- | --------------------------------------------- | ----------------------------------- |
+| `sh:minCount 1`, `sh:maxCount 1`               | `T`                                           | exactly one value                   |
+| `sh:maxCount 1`                                | `T \| undefined`                              | at most one value                   |
+| otherwise                                      | `readonly T[]`                                | `sh:minCount`, `sh:maxCount`        |
+| `sh:datatype`, common XSD types                | `string`, `number`, `boolean`, `Date`         | datatype, lexical form              |
+| `sh:datatype rdf:langString`                   | `LangString`                                  | datatype                            |
+| `sh:datatype`, anything else                   | RDF/JS `Literal`                              | datatype                            |
+| `sh:node`                                      | the shape's interface                         | value is an IRI or blank node       |
+| `sh:or`, `sh:xone`                             | union                                         | first member that accepts the value |
+| nested `sh:property` with the list-member path | `readonly T[]`, in list order                 | well-formed list, each member       |
+| `sh:in`                                        | union of literal types                        | membership                          |
+| `sh:class`                                     | the one shape targeting the class, else `IRI` | term kind                           |
+| `sh:nodeKind sh:IRI`                           | `IRI`                                         | value is an IRI                     |
+| none of these                                  | RDF/JS `Term`                                 | nothing                             |
 
 A named node shape becomes an interface and a value of the same name, with
 `from(dataset, node)` and `all(dataset)`. A blank-node shape is written
@@ -96,6 +97,16 @@ Property names come from `sh:name`, camel-cased, or else the local name of
 the path. All SHACL property paths are supported; one that is not a single
 predicate needs `sh:name`. Other `sh:` constraints on a property are listed
 in its doc comment, so they show on hover.
+
+An RDF list is described the usual SHACL way, and read in order:
+
+```turtle
+sh:property [
+  sh:path bibo:authorList ;
+  sh:maxCount 1 ;
+  sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:node :PersonShape ]
+]
+```
 
 In a union, shapes are told apart by `sh:targetClass`. This is stricter than
 SHACL, which only requires a value to conform to one member.

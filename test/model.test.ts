@@ -84,18 +84,19 @@ test("names come from sh:name, and from the path when sh:name collides", () => {
   assert.deepEqual(
     widget.properties.map((p) => p.name),
     [
-      "label",
-      "weight",
-      "tag",
-      "status",
-      "size",
-      "maker",
-      "part",
-      "origin",
-      "homepage",
-      "docs",
-      "partOf",
-      "makerName",
+      ...[
+        "label",
+        "weight",
+        "tag",
+        "status",
+        "size",
+        "maker",
+        "part",
+        "origin",
+        "homepage",
+        "docs",
+      ],
+      ...["partOf", "makerName", "steps", "makers", "scraps"],
     ],
   );
 });
@@ -105,6 +106,25 @@ test("what the type cannot express is recorded, not dropped silently", () => {
   assert.deepEqual(widget.skipped, [
     "anonymous property shape: a path that is not a single predicate needs sh:name",
   ]);
+});
+
+test("a nested property with the list-member path makes the value a list", () => {
+  const XSD = "http://www.w3.org/2001/XMLSchema#";
+  assert.deepEqual(property("steps").value, {
+    kind: "list",
+    member: { kind: "literal", datatype: `${XSD}string`, as: "string" },
+  });
+  assert.deepEqual(property("steps").cardinality, { kind: "optional" });
+  assert.deepEqual(property("steps").untyped, [], "the nested sh:property is accounted for");
+  assert.deepEqual(property("makers").value, {
+    kind: "list",
+    member: { kind: "shape", name: "MakerShape" },
+  });
+  assert.deepEqual(
+    property("scraps").value,
+    { kind: "list", member: { kind: "term" } },
+    "dash:ListShape alone",
+  );
 });
 
 test("every form of property path is parsed", () => {

@@ -31,6 +31,8 @@ export type ValueType =
   | { kind: "shape"; name: ShapeName }
   /** A node described by a blank-node shape, which has no name to refer to */
   | { kind: "inline"; shape: Shape }
+  /** An `rdf:List`, read in order */
+  | { kind: "list"; member: ValueType }
   /** `sh:or`, `sh:xone` */
   | { kind: "union"; members: ValueType[] }
   /** `sh:in` */

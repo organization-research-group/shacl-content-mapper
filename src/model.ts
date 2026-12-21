@@ -21,6 +21,16 @@ const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDFS = "http://www.w3.org/2000/01/rdf-schema#";
 const XSD = "http://www.w3.org/2001/XMLSchema#";
 
+const DASH_LIST = "http://datashapes.org/dash#ListShape";
+/** How SHACL addresses the members of an RDF list: `( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`. */
+const LIST_MEMBERS: Path = {
+  kind: "sequence",
+  paths: [
+    { kind: "zeroOrMore", path: { kind: "predicate", iri: RDF + "rest" } },
+    { kind: "predicate", iri: RDF + "first" },
+  ],
+};
+
 const REPRESENTATIONS: Record<string, Representation> = {
   [RDF + "langString"]: "langString",
   [XSD + "string"]: "string",
@@ -159,6 +169,7 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
     const taken = new Set(["$shape", "$node"]);
     const properties = candidates.map(({ propertyShape, path, name, source }): Property => {
       const shared = candidates.filter((other) => other.name === name).length > 1;
+      const value = valueType(propertyShape);
       return {
         name: unique(
           shared && path.kind === "predicate" ? camelCase(localName(path.iri)) : name,
@@ -169,9 +180,11 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
           Number(object(propertyShape, SH + "minCount")?.value ?? 0),
           Number(object(propertyShape, SH + "maxCount")?.value ?? Infinity),
         ),
-        value: valueType(propertyShape),
+        value,
         untyped: [...new Set(store.getPredicates(propertyShape, null, null).map((p) => p.value))]
           .filter((predicate) => predicate.startsWith(SH) && !UNREPORTED.has(predicate))
+          // A nested property shape is accounted for when it describes list members.
+          .filter((predicate) => !(value.kind === "list" && predicate === SH + "property"))
           .map((predicate) => `sh:${predicate.slice(SH.length)}`)
           .sort(),
         source,
@@ -187,6 +200,14 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
 
   /** The value type implied by the constraints on a property shape or a member of `sh:or`. */
   function valueType(node: Term): ValueType {
+    // Paths yield sets, so a list is recognised by its shape and read in order.
+    const members = objects(node, SH + "property").find((nested) => {
+      const nestedPath = object(nested, SH + "path");
+      return nestedPath && JSON.stringify(path(nestedPath)) === JSON.stringify(LIST_MEMBERS);
+    });
+    if (members) return { kind: "list", member: valueType(members) };
+    if (has(node, SH + "node", DASH_LIST)) return { kind: "list", member: { kind: "term" } };
+
     const shape = object(node, SH + "node");
     if (shape) return reference(shape);
 

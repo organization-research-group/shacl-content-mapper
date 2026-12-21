@@ -136,14 +136,18 @@ function withCardinality({ cardinality, value }: Property, type: Fragment): Frag
       return type;
     case "optional":
       return type.add(" | undefined");
-    case "many": {
-      const compound = value.kind === "union" || value.kind === "enum";
-      return new Fragment()
-        .add(compound ? "readonly (" : "readonly ")
-        .add(type)
-        .add(compound ? ")[]" : "[]");
-    }
+    case "many":
+      return arrayOf(value, type);
   }
+}
+
+/** `readonly T[]`, with parentheses where the element type needs them. */
+function arrayOf(element: ValueType, type: Fragment): Fragment {
+  const compound = element.kind === "union" || element.kind === "enum" || element.kind === "list";
+  return new Fragment()
+    .add(compound ? "readonly (" : "readonly ")
+    .add(type)
+    .add(compound ? ")[]" : "[]");
 }
 
 function typeOf(value: ValueType, indent: string): Fragment {
@@ -160,6 +164,8 @@ function typeOf(value: ValueType, indent: string): Fragment {
     case "inline":
       out.add(`{\n${indent}  readonly $shape: null;\n${indent}  readonly $node: $rt.Term;\n`);
       return out.add(properties(value.shape, `${indent}  `)).add(`${indent}}`);
+    case "list":
+      return arrayOf(value.member, typeOf(value.member, indent));
     case "enum":
       return out.add(value.values.map(enumType).join(" | ") || "never");
     case "union":

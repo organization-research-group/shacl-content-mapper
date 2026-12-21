@@ -3,6 +3,7 @@
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix dash: <http://datashapes.org/dash#> .
 
 :WidgetShape
     a sh:NodeShape ;
@@ -25,7 +26,20 @@
     # Paths other than a single predicate take their name from sh:name.
     sh:property [ sh:path [ sh:inversePath ex:part ] ; sh:name "part of" ; sh:node :WidgetShape ] ;
     sh:property [ sh:path ( ex:maker ex:name ) ; sh:name "maker name" ; sh:datatype xsd:string ; sh:maxCount 1 ] ;
-    sh:property [ sh:path [ sh:alternativePath ( ex:homepage ex:docs ) ] ] .
+    sh:property [ sh:path [ sh:alternativePath ( ex:homepage ex:docs ) ] ] ;
+    # RDF lists: a nested property shape with the list-member path types the members.
+    sh:property [
+        sh:path ex:steps ;
+        sh:maxCount 1 ;
+        sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:datatype xsd:string ]
+    ] ;
+    sh:property [
+        sh:path ex:makers ;
+        sh:maxCount 1 ;
+        sh:node dash:ListShape ;
+        sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:node :MakerShape ]
+    ] ;
+    sh:property [ sh:path ex:scraps ; sh:maxCount 1 ; sh:node dash:ListShape ] .
 
 :MakerShape
     a sh:NodeShape ;

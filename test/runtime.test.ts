@@ -16,9 +16,10 @@ assert.ok(WidgetShape);
 const EX = "http://example.org/";
 const data = (turtle: string) =>
   new Store(
-    new Parser().parse(
-      `@prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n${turtle}`,
-    ),
+    new Parser().parse(`
+      @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+      @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+      ${turtle}`),
   );
 // The generated interfaces are what type these objects in real use.
 const widget = (store: Store, node: string) => WidgetShape.from(store, EX + node) as any;
@@ -90,6 +91,27 @@ test("union members that are shapes are told apart by target class", () => {
     () => (Shelf.from(store, `${EX}odd`) as any).holds,
     /is not a node for Book .*, or a node for Box/,
   );
+});
+
+test("an RDF list is read in order, duplicates included", () => {
+  const store = data(`
+    ex:w ex:steps ( "cut" "fold" "cut" ) ; ex:makers ( ex:bo ex:ada ex:bo ) ; ex:scraps () .
+    ex:ada ex:name "Ada" . ex:bo ex:name "Bo" .
+    ex:bare ex:label "no lists" .
+    ex:notList ex:steps ex:ada .
+    ex:mixed ex:steps ( "cut" 2 ) .
+    ex:forked ex:steps [ rdf:first "a", "b" ; rdf:rest rdf:nil ] .`);
+  const w = widget(store, "w");
+  assert.deepEqual(w.steps, ["cut", "fold", "cut"]);
+  assert.deepEqual(
+    w.makers.map((maker: any) => maker.fullName),
+    ["Bo", "Ada", "Bo"],
+  );
+  assert.deepEqual(w.scraps, []);
+  assert.equal(widget(store, "bare").steps, undefined);
+  assert.throws(() => widget(store, "notList").steps, /is not a well-formed RDF list/);
+  assert.throws(() => widget(store, "mixed").steps, /is not a literal of datatype/);
+  assert.throws(() => widget(store, "forked").steps, /is not a well-formed RDF list/);
 });
 
 test("paths yield each reachable node once, and closures terminate on cycles", () => {

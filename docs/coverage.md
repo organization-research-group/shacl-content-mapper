@@ -22,13 +22,19 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 ### Property shapes and paths (§2.3)
 
 - [x] `sh:property` with named (shared) and inline property shapes
-- [ ] `sh:property` inside a property shape
+- [ ] `sh:property` inside a property shape. Partial: only to describe list members
 - [x] Predicate paths
 - [x] Inverse paths
 - [x] Sequence paths
 - [x] Alternative paths
 - [x] `sh:zeroOrMorePath`, `sh:oneOrMorePath`, `sh:zeroOrOnePath`
-- [ ] RDF lists as ordered arrays
+- [x] RDF lists as ordered arrays
+- [ ] `sh:minCount`, `sh:maxCount` on the members of a list
+
+A list is recognised by a nested property shape whose path is
+`( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`, which types the members, or
+by `sh:node dash:ListShape`. It is read cell by cell, so order and
+duplicates are kept.
 
 A path yields each reachable node once. A path that is not a single
 predicate has no obvious name, so its property shape needs `sh:name`;
@@ -121,19 +127,17 @@ property's doc comment.
 
 ## Next
 
-1. RDF lists as ordered arrays. In the org_website shapes this would type
-   `bibo:authorList`.
-2. Small additions: `sh:description`, `sh:hasValue`, the other `sh:nodeKind`
+1. Small additions: `sh:description`, `sh:hasValue`, the other `sh:nodeKind`
    values, and a node type (IRI or blank node) so `sh:class` accepts blank
    nodes.
-3. `validate(dataset)`: hand the embedded shapes to a SHACL engine and
+2. `validate(dataset)`: hand the embedded shapes to a SHACL engine and
    return its report. This covers §4.3 to §4.5 without typing them.
-4. Union discrimination: when no target class matches, check each member
+3. Union discrimination: when no target class matches, check each member
    structurally. This is where the runtime is stricter than SHACL.
-5. Shapes in several files: follow `owl:imports` and report the files as
+4. Shapes in several files: follow `owl:imports` and report the files as
    `watchedFiles`.
-6. Options, starting with the naming strategy. The loader needs a way to
+5. Options, starting with the naming strategy. The loader needs a way to
    read what the compiler passes to the mapper.
-7. A Vite plugin, then an editor extension.
-8. `sh:and`, `sh:not`, `sh:closed`, constraints on node shapes, the other
+6. A Vite plugin, then an editor extension.
+7. `sh:and`, `sh:not`, `sh:closed`, constraints on node shapes, the other
    target types.

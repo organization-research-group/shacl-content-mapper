@@ -125,19 +125,4 @@ property's doc comment.
 - [ ] Caching of property reads
 - [ ] An editor extension that hands `.ttl` files to the TypeScript language server
 
-## Next
-
-1. Small additions: `sh:description`, `sh:hasValue`, the other `sh:nodeKind`
-   values, and a node type (IRI or blank node) so `sh:class` accepts blank
-   nodes.
-2. `validate(dataset)`: hand the embedded shapes to a SHACL engine and
-   return its report. This covers §4.3 to §4.5 without typing them.
-3. Union discrimination: when no target class matches, check each member
-   structurally. This is where the runtime is stricter than SHACL.
-4. Shapes in several files: follow `owl:imports` and report the files as
-   `watchedFiles`.
-5. Options, starting with the naming strategy. The loader needs a way to
-   read what the compiler passes to the mapper.
-6. A Vite plugin, then an editor extension.
-7. `sh:and`, `sh:not`, `sh:closed`, constraints on node shapes, the other
-   target types.
+What to do about the unticked items is in [plan.md](plan.md).

@@ -189,6 +189,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
     const taken = new Set(["$shape", "$node", "toJSON"]);
     const properties = named.map(({ propertyShape, path, name, source }): Property => {
+      const { type, omitted } = described(propertyShape);
       return {
         name: unique(name, taken),
         path,
@@ -196,8 +197,8 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
           Number(object(propertyShape, SH + "minCount")?.value ?? 0),
           Number(object(propertyShape, SH + "maxCount")?.value ?? Infinity),
         ),
-        value: valueType(propertyShape),
-        untyped: [...new Set(ignored(propertyShape))].map((local) => `sh:${local}`).sort(),
+        value: type,
+        untyped: [...new Set(omitted)].sort(),
         source,
       };
     });
@@ -209,15 +210,32 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     };
   }
 
-  /** The value type implied by the constraints on a property shape or a member of `sh:or`. */
-  function valueType(node: Term): ValueType {
-    const type = constrained(node);
-    if (object(node, SH + "nodeKind")?.value !== SH + "IRI") return type;
+  /**
+   * What the constraints on a property shape, or on a member of `sh:or`, come
+   * to. Each is looked at once, so the type and the list of what it leaves
+   * out cannot disagree.
+   */
+  function described(node: Term): Described {
+    const decided = deciding(node);
+    const own = store
+      .getPredicates(node, null, null)
+      .map((predicate) => predicate.value)
+      .filter((predicate) => predicate.startsWith(SH) && !UNREPORTED.has(predicate))
+      // Only one value of the deciding predicate is used.
+      .filter(
+        (predicate) => predicate !== SH + decided?.predicate || objects(node, predicate).length > 1,
+      )
+      .map((predicate) => `sh:${predicate.slice(SH.length)}`);
+    const { type, omitted } = decided ? constrained(node, decided) : exactly({ kind: "term" });
+    if (object(node, SH + "nodeKind")?.value !== SH + "IRI")
+      return { type, omitted: [...own, ...omitted] };
     // Alone, sh:nodeKind sh:IRI makes the value the IRI itself. Beside another
     // constraint it leaves the type as it is and adds a check.
-    return type.kind === "term" || type.kind === "iri"
-      ? { kind: "iri" }
-      : { kind: "iriOnly", value: type };
+    const iri: ValueType =
+      type.kind === "term" || type.kind === "iri"
+        ? { kind: "iri" }
+        : { kind: "iriOnly", value: type };
+    return { type: iri, omitted: [...own, ...omitted] };
   }
 
   /**
@@ -241,71 +259,55 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     }
   }
 
-  /** Local names of the `sh:` constraints that the value type of `node` leaves out, also inside `sh:or` and lists. */
-  function ignored(node: Term): string[] {
-    const decided = deciding(node);
-    const own = store
-      .getPredicates(node, null, null)
-      .map((predicate) => predicate.value)
-      .filter((predicate) => predicate.startsWith(SH) && !UNREPORTED.has(predicate))
-      // Only one value of the deciding predicate is used.
-      .filter(
-        (predicate) => predicate !== SH + decided?.predicate || objects(node, predicate).length > 1,
-      )
-      .map((predicate) => predicate.slice(SH.length));
-    switch (decided?.predicate) {
-      case "property":
-        return [...own, ...ignored(decided.constraint)];
-      case "or":
-      case "xone":
-        // A node shape has properties of its own to say this on.
-        return [
-          ...own,
-          ...list(decided.constraint)
-            .filter((member) => !isNodeShape(member))
-            .flatMap(ignored),
-        ];
-      default:
-        return own;
-    }
-  }
-
-  /** The value type without regard to `sh:nodeKind`. */
-  function constrained(node: Term): ValueType {
-    const decided = deciding(node);
-    if (!decided) return { kind: "term" };
-    const { predicate, constraint } = decided;
+  /** The value type that the deciding constraint gives, without regard to `sh:nodeKind`. */
+  function constrained(
+    node: Term,
+    { predicate, constraint }: NonNullable<ReturnType<typeof deciding>>,
+  ): Described {
     switch (predicate) {
-      case "property":
-        return { kind: "list", member: valueType(constraint) };
+      case "property": {
+        const member = described(constraint);
+        return { type: { kind: "list", member: member.type }, omitted: member.omitted };
+      }
       case "node":
-        return (
+        return exactly(
           undescribed(constraint, objectRange(node, SH + "node", constraint)) ??
-          reference(constraint)
+            reference(constraint),
         );
       case "or":
       case "xone": {
         const members = cells(constraint).flatMap((cell) =>
-          objects(cell, RDF + "first").map(
-            (member) =>
-              undescribed(member, objectRange(cell, RDF + "first", member)) ??
-              (isNodeShape(member) ? reference(member) : valueType(member)),
-          ),
+          objects(cell, RDF + "first").map((member) => {
+            const missing = undescribed(member, objectRange(cell, RDF + "first", member));
+            // A node shape has properties of its own to say what they leave out.
+            return missing
+              ? exactly(missing)
+              : isNodeShape(member)
+                ? exactly(reference(member))
+                : described(member);
+          }),
         );
-        return members.length === 1 && members[0] ? members[0] : { kind: "union", members };
+        const [only, ...others] = members.map((member) => member.type);
+        return {
+          type:
+            only && others.length === 0
+              ? only
+              : { kind: "union", members: members.map((member) => member.type) },
+          omitted: members.flatMap((member) => member.omitted),
+        };
       }
       case "in":
-        return { kind: "enum", values: list(constraint).flatMap(enumValue) };
+        return exactly({ kind: "enum", values: list(constraint).flatMap(enumValue) });
       case "datatype":
-        return {
+        return exactly({
           kind: "literal",
           datatype: constraint.value,
           as: representation(constraint.value),
-        };
+        });
       case "class": {
         // Narrowed to a shape only when exactly one shape targets the class.
         const [only, ...others] = shapesTargeting.get(constraint.value) ?? [];
-        return only && others.length === 0 ? reference(only) : { kind: "iri" };
+        return exactly(only && others.length === 0 ? reference(only) : { kind: "iri" });
       }
     }
   }
@@ -362,6 +364,14 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
   const inSourceOrder = [...named.values()].sort((a, b) => position(a.source) - position(b.source));
   return { shapes: Object.fromEntries(inSourceOrder.map((shape) => [shape.name, shape])) };
 }
+
+/** A value type, and the `sh:` constraints written beside it that it leaves out. */
+interface Described {
+  type: ValueType;
+  omitted: string[];
+}
+
+const exactly = (type: ValueType): Described => ({ type, omitted: [] });
 
 function cardinality(min: number, max: number): Cardinality {
   if (max === 1)

@@ -24,14 +24,15 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 - [x] `sh:property` with named (shared) and inline property shapes
 - [ ] `sh:property` inside a property shape
 - [x] Predicate paths
-- [ ] Inverse paths
-- [ ] Sequence paths
-- [ ] Alternative paths
-- [ ] `sh:zeroOrMorePath`, `sh:oneOrMorePath`, `sh:zeroOrOnePath`
+- [x] Inverse paths
+- [x] Sequence paths
+- [x] Alternative paths
+- [x] `sh:zeroOrMorePath`, `sh:oneOrMorePath`, `sh:zeroOrOnePath`
 - [ ] RDF lists as ordered arrays
 
-A property shape with an unsupported path is left out, and the interface
-gets a `// Skipped:` comment.
+A path yields each reachable node once. A path that is not a single
+predicate has no obvious name, so its property shape needs `sh:name`;
+without one it is left out, and the interface gets a `// Skipped:` comment.
 
 ### Names and documentation
 
@@ -120,8 +121,8 @@ property's doc comment.
 
 ## Next
 
-1. Paths and lists: inverse and sequence paths, then RDF lists as ordered
-   arrays. In the org_website shapes this would type `bibo:authorList`.
+1. RDF lists as ordered arrays. In the org_website shapes this would type
+   `bibo:authorList`.
 2. Small additions: `sh:description`, `sh:hasValue`, the other `sh:nodeKind`
    values, and a node type (IRI or blank node) so `sh:class` accepts blank
    nodes.

@@ -83,15 +83,62 @@ test("names come from sh:name, and from the path when sh:name collides", () => {
   assert.equal(small.shapes["MakerShape" as ShapeName]?.properties[0]?.name, "fullName");
   assert.deepEqual(
     widget.properties.map((p) => p.name),
-    ["label", "weight", "tag", "status", "size", "maker", "part", "origin", "homepage", "docs"],
+    [
+      "label",
+      "weight",
+      "tag",
+      "status",
+      "size",
+      "maker",
+      "part",
+      "origin",
+      "homepage",
+      "docs",
+      "partOf",
+      "makerName",
+    ],
   );
 });
 
 test("what the type cannot express is recorded, not dropped silently", () => {
   assert.deepEqual(property("label").untyped, ["sh:pattern"]);
   assert.deepEqual(widget.skipped, [
-    "anonymous property shape: only predicate paths are supported",
+    "anonymous property shape: a path that is not a single predicate needs sh:name",
   ]);
+});
+
+test("every form of property path is parsed", () => {
+  const EX = "http://example.org/";
+  const p = (local: string) => ({ kind: "predicate", iri: EX + local });
+  assert.deepEqual(property("label").path, p("label"));
+  assert.deepEqual(property("partOf").path, { kind: "inverse", path: p("part") });
+  assert.deepEqual(property("makerName").path, {
+    kind: "sequence",
+    paths: [p("maker"), p("name")],
+  });
+
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:name "a" ; sh:path [ sh:alternativePath ( ex:x [ sh:inversePath ex:y ] ) ] ] ;
+      sh:property [ sh:name "b" ; sh:path ( [ sh:zeroOrMorePath ex:x ] [ sh:oneOrMorePath ex:y ] [ sh:zeroOrOnePath ex:z ] ) ] ;
+      sh:property [ sh:name "c" ; sh:path [ ex:notAPath ex:x ] ] .`);
+  const s = shapes["S" as ShapeName];
+  assert.deepEqual(
+    s?.properties.map((each) => each.path),
+    [
+      { kind: "alternative", paths: [p("x"), { kind: "inverse", path: p("y") }] },
+      {
+        kind: "sequence",
+        paths: [
+          { kind: "zeroOrMore", path: p("x") },
+          { kind: "oneOrMore", path: p("y") },
+          { kind: "zeroOrOne", path: p("z") },
+        ],
+      },
+    ],
+  );
+  assert.deepEqual(s?.skipped, ["anonymous property shape: no usable sh:path"]);
 });
 
 test("a blank-node shape that refers to itself falls back to a term", () => {

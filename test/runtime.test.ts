@@ -42,6 +42,11 @@ test("accessors return what the generated types promise", () => {
   assert.equal(w.origin.country, "NL");
   assert.equal(w.origin.$shape, null);
   assert.deepEqual(w.homepage, [`${EX}gear`]);
+  assert.equal(w.makerName, "Ada");
+  assert.deepEqual(
+    w.part[0].partOf.map((each: any) => each.label),
+    ["Gear"],
+  );
   assert.deepEqual(
     WidgetShape.all(store)
       .map((each: any) => each.label)
@@ -85,4 +90,43 @@ test("union members that are shapes are told apart by target class", () => {
     () => (Shelf.from(store, `${EX}odd`) as any).holds,
     /is not a node for Book .*, or a node for Box/,
   );
+});
+
+test("paths yield each reachable node once, and closures terminate on cycles", () => {
+  const pathsParsed = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+    ex:Node a sh:NodeShape ;
+      sh:property [ sh:name "next" ; sh:path ex:next ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:name "previous" ; sh:path [ sh:inversePath ex:next ] ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:name "two ahead" ; sh:path ( ex:next ex:next ) ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:name "two back" ; sh:path [ sh:inversePath ( ex:next ex:next ) ] ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:name "neighbours" ; sh:path [ sh:alternativePath ( ex:next [ sh:inversePath ex:next ] ) ] ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:name "self or next" ; sh:path [ sh:zeroOrOnePath ex:next ] ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:name "reachable" ; sh:path [ sh:zeroOrMorePath ex:next ] ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:name "after" ; sh:path [ sh:oneOrMorePath ex:next ] ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:name "labels ahead" ; sh:path ( [ sh:oneOrMorePath ex:next ] ex:label ex:nothing ) ] .`);
+  assert.ok(pathsParsed.ok);
+  const { Node } = instantiate(buildModel(pathsParsed.turtle));
+  assert.ok(Node);
+  // a -> b -> c -> d, and a loop e -> f -> e.
+  const store = data(`
+    ex:a ex:next ex:b . ex:b ex:next ex:c . ex:c ex:next ex:d . ex:b ex:label "B" .
+    ex:e ex:next ex:f . ex:f ex:next ex:e .`);
+  const from = (node: string, property: string) =>
+    ((Node.from(store, EX + node) as any)[property] as string[])
+      .map((iri) => iri.slice(EX.length))
+      .sort();
+
+  assert.deepEqual(from("b", "next"), ["c"]);
+  assert.deepEqual(from("b", "previous"), ["a"]);
+  assert.deepEqual(from("a", "twoAhead"), ["c"]);
+  assert.deepEqual(from("d", "twoBack"), ["b"]);
+  assert.deepEqual(from("b", "neighbours"), ["a", "c"]);
+  assert.deepEqual(from("d", "selfOrNext"), ["d"]);
+  assert.deepEqual(from("b", "reachable"), ["b", "c", "d"]);
+  assert.deepEqual(from("b", "after"), ["c", "d"]);
+  assert.deepEqual(from("e", "reachable"), ["e", "f"]);
+  assert.deepEqual(from("e", "after"), ["e", "f"]);
+  // A literal in the middle of a sequence ends that route.
+  assert.deepEqual((Node.from(store, `${EX}a`) as any).labelsAhead, []);
 });

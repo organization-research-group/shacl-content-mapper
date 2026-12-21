@@ -4,7 +4,16 @@
 // has a counterpart there, and both are exhaustive over the same union, so
 // adding a case to the model breaks the build until both handle it.
 
-import type { EnumValue, Model, Property, Range, Representation, Shape, ValueType } from "./ir.ts";
+import type {
+  EnumValue,
+  Model,
+  Path,
+  Property,
+  Range,
+  Representation,
+  Shape,
+  ValueType,
+} from "./ir.ts";
 import { SpanMapFeature, SpanMapKind, type SpanMapSegment } from "./protocol.ts";
 
 /** Import specifier of the runtime types, as seen from the importing project. */
@@ -97,9 +106,28 @@ function properties(shape: Shape, indent: string): Fragment {
 }
 
 function propertyDoc({ path, untyped }: Property): string {
-  return untyped.length > 0
-    ? `<${path}>. Not expressed in this type: ${untyped.join(", ")}`
-    : `<${path}>`;
+  const text = pathText(path);
+  return untyped.length > 0 ? `${text}. Not expressed in this type: ${untyped.join(", ")}` : text;
+}
+
+/** The path in SPARQL property path notation. */
+function pathText(path: Path): string {
+  switch (path.kind) {
+    case "predicate":
+      return `<${path.iri}>`;
+    case "inverse":
+      return `^${pathText(path.path)}`;
+    case "sequence":
+      return `(${path.paths.map(pathText).join(" / ")})`;
+    case "alternative":
+      return `(${path.paths.map(pathText).join(" | ")})`;
+    case "zeroOrMore":
+      return `${pathText(path.path)}*`;
+    case "oneOrMore":
+      return `${pathText(path.path)}+`;
+    case "zeroOrOne":
+      return `${pathText(path.path)}?`;
+  }
 }
 
 function withCardinality({ cardinality, value }: Property, type: Fragment): Fragment {

@@ -7,6 +7,7 @@ import type {
   EnumValue,
   Model,
   NamedShape,
+  Path,
   Property,
   Representation,
   Shape,
@@ -130,29 +131,40 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
           position(objectRange(node, SH + "property", b)),
       )
       .flatMap((propertyShape) => {
-        const path = object(propertyShape, SH + "path");
-        if (path?.termType === "NamedNode") {
-          const name = camelCase(
-            object(propertyShape, SH + "name")?.value ?? localName(path.value),
-          );
-          return [{ propertyShape, path, name }];
+        const pathNode = object(propertyShape, SH + "path");
+        const parsed = pathNode && path(pathNode);
+        const given = object(propertyShape, SH + "name");
+        // Only a single predicate implies a name. Any other path needs sh:name.
+        const name =
+          given?.value ?? (parsed?.kind === "predicate" ? localName(parsed.iri) : undefined);
+        if (pathNode && parsed && name !== undefined) {
+          const source =
+            parsed.kind === "predicate"
+              ? objectRange(propertyShape, SH + "path", pathNode)
+              : given && objectRange(propertyShape, SH + "name", given);
+          return [{ propertyShape, path: parsed, name: camelCase(name), source }];
         }
         const label =
           propertyShape.termType === "NamedNode"
             ? localName(propertyShape.value)
             : "anonymous property shape";
-        skipped.push(`${label}: only predicate paths are supported`);
+        skipped.push(
+          `${label}: ${parsed ? "a path that is not a single predicate needs sh:name" : "no usable sh:path"}`,
+        );
         return [];
       });
 
     // Two properties with the same sh:name both fall back to the local name
-    // of their path, so the result does not depend on their order.
+    // of their path where there is one, so the result does not depend on order.
     const taken = new Set(["$shape", "$node"]);
-    const properties = candidates.map(({ propertyShape, path, name }): Property => {
+    const properties = candidates.map(({ propertyShape, path, name, source }): Property => {
       const shared = candidates.filter((other) => other.name === name).length > 1;
       return {
-        name: unique(shared ? camelCase(localName(path.value)) : name, taken),
-        path: path.value,
+        name: unique(
+          shared && path.kind === "predicate" ? camelCase(localName(path.iri)) : name,
+          taken,
+        ),
+        path,
         cardinality: cardinality(
           Number(object(propertyShape, SH + "minCount")?.value ?? 0),
           Number(object(propertyShape, SH + "maxCount")?.value ?? Infinity),
@@ -162,7 +174,7 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
           .filter((predicate) => predicate.startsWith(SH) && !UNREPORTED.has(predicate))
           .map((predicate) => `sh:${predicate.slice(SH.length)}`)
           .sort(),
-        source: objectRange(propertyShape, SH + "path", path),
+        source,
       };
     });
 
@@ -201,6 +213,23 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
     }
 
     return object(node, SH + "nodeKind")?.value === SH + "IRI" ? { kind: "iri" } : { kind: "term" };
+  }
+
+  function path(node: Term): Path | undefined {
+    if (node.termType === "NamedNode") return { kind: "predicate", iri: node.value };
+    if (has(node, RDF + "first")) return combined("sequence", list(node));
+    const alternatives = object(node, SH + "alternativePath");
+    if (alternatives) return combined("alternative", list(alternatives));
+    for (const kind of ["inverse", "zeroOrMore", "oneOrMore", "zeroOrOne"] as const) {
+      const inner = object(node, `${SH}${kind}Path`);
+      const parsed = inner && path(inner);
+      if (parsed) return { kind, path: parsed };
+    }
+  }
+
+  function combined(kind: "sequence" | "alternative", nodes: Term[]): Path | undefined {
+    const paths = nodes.map(path);
+    return paths.every((each) => each !== undefined) ? { kind, paths } : undefined;
   }
 
   function enumValue(term: Term): EnumValue[] {

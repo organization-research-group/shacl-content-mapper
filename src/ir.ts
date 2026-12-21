@@ -36,6 +36,14 @@ export type ValueType =
   /** `sh:in` */
   | { kind: "enum"; values: EnumValue[] };
 
+/** A SHACL property path. */
+export type Path =
+  | { kind: "predicate"; iri: string }
+  | { kind: "inverse"; path: Path }
+  | { kind: "sequence"; paths: Path[] }
+  | { kind: "alternative"; paths: Path[] }
+  | { kind: "zeroOrMore" | "oneOrMore" | "zeroOrOne"; path: Path };
+
 export type Cardinality =
   /** `sh:minCount 1`, `sh:maxCount 1` */
   | { kind: "one" }
@@ -45,13 +53,12 @@ export type Cardinality =
 
 export interface Property {
   name: string;
-  /** Predicate IRI. */
-  path: string;
+  path: Path;
   cardinality: Cardinality;
   value: ValueType;
   /** `sh:` constraints on the property shape that the type does not express. */
   untyped: string[];
-  /** Where the object of `sh:path` is written. */
+  /** Where the name comes from: the predicate in `sh:path`, or the `sh:name` literal. */
   source?: Range;
 }
 

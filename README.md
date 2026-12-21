@@ -93,8 +93,9 @@ inline. Every object has `$node` (the RDF/JS term) and `$shape` (the shape's
 name, or `null`), which narrows unions.
 
 Property names come from `sh:name`, camel-cased, or else the local name of
-the path. Other `sh:` constraints on a property are listed in its doc
-comment, so they show on hover.
+the path. All SHACL property paths are supported; one that is not a single
+predicate needs `sh:name`. Other `sh:` constraints on a property are listed
+in its doc comment, so they show on hover.
 
 In a union, shapes are told apart by `sh:targetClass`. This is stricter than
 SHACL, which only requires a value to conform to one member.

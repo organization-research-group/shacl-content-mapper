@@ -11,6 +11,7 @@ import { shapeNamed } from "./ir.ts";
 import type {
   EnumValue,
   Model,
+  Path,
   Property,
   Representation,
   Shape as ShapeModel,
@@ -89,7 +90,7 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
     property: string,
   ): unknown {
     const where = `${property} of <${node.value}>`;
-    const terms = [...dataset.match(node, namedNode(path), null)].map((quad) => quad.object);
+    const terms = follow(dataset, path, [node], false);
     const expect = (min: number, max: number) => {
       if (terms.length < min || terms.length > max)
         throw new ShapeError(
@@ -207,6 +208,61 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
     ]),
   );
 }
+
+/** The value nodes of a path: every node reached from `starts`, once each. */
+function follow(dataset: DatasetCore, path: Path, starts: Term[], backwards: boolean): Term[] {
+  switch (path.kind) {
+    case "predicate": {
+      const predicate = namedNode(path.iri);
+      return distinct(
+        starts.flatMap((start) =>
+          backwards
+            ? [...dataset.match(null, predicate, start)].map((quad) => quad.subject)
+            : // A literal has no outgoing triples.
+              start.termType === "Literal"
+              ? []
+              : [...dataset.match(start, predicate, null)].map((quad) => quad.object),
+        ),
+      );
+    }
+    case "inverse":
+      return follow(dataset, path.path, starts, !backwards);
+    case "sequence":
+      return (backwards ? [...path.paths].reverse() : path.paths).reduce(
+        (nodes, part) => follow(dataset, part, nodes, backwards),
+        starts,
+      );
+    case "alternative":
+      return distinct(path.paths.flatMap((option) => follow(dataset, option, starts, backwards)));
+    case "zeroOrOne":
+    case "zeroOrMore":
+    case "oneOrMore": {
+      const step = (from: Term[]) => follow(dataset, path.path, from, backwards);
+      if (path.kind === "zeroOrOne") return distinct([...starts, ...step(starts)]);
+      return closure(path.kind === "zeroOrMore" ? starts : step(starts), step);
+    }
+  }
+}
+
+/** `seed` plus everything reachable from it by repeating `step`. Terminates on cycles. */
+function closure(seed: Term[], step: (from: Term[]) => Term[]): Term[] {
+  const reached = distinct(seed);
+  const seen = new Set(reached.map(termKey));
+  for (let frontier = reached; frontier.length > 0;) {
+    frontier = step(frontier).filter((term) => !seen.has(termKey(term)));
+    for (const term of frontier) seen.add(termKey(term));
+    reached.push(...frontier);
+  }
+  return reached;
+}
+
+const termKey = (term: Term) =>
+  term.termType === "Literal"
+    ? `${term.value} ${term.datatype.value} ${term.language}`
+    : `${term.termType} ${term.value}`;
+const distinct = (terms: Term[]) => [
+  ...new Map(terms.map((term) => [termKey(term), term])).values(),
+];
 
 function literalValue(term: Literal, as: Representation, where: string): unknown {
   const invalid = (what: string) =>

@@ -22,7 +22,10 @@
     # Same sh:name twice: both fall back to the local name of their path.
     sh:property [ sh:path ex:homepage ; sh:name "link" ; sh:nodeKind sh:IRI ] ;
     sh:property [ sh:path ex:docs ; sh:name "link" ; sh:nodeKind sh:IRI ] ;
-    sh:property [ sh:path [ sh:inversePath ex:part ] ; sh:name "part of" ] .
+    # Paths other than a single predicate take their name from sh:name.
+    sh:property [ sh:path [ sh:inversePath ex:part ] ; sh:name "part of" ; sh:node :WidgetShape ] ;
+    sh:property [ sh:path ( ex:maker ex:name ) ; sh:name "maker name" ; sh:datatype xsd:string ; sh:maxCount 1 ] ;
+    sh:property [ sh:path [ sh:alternativePath ( ex:homepage ex:docs ) ] ] .
 
 :MakerShape
     a sh:NodeShape ;

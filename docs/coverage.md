@@ -2,6 +2,8 @@
 
 A box is ticked when both halves exist: the generated type and the check
 made when a property is read. Partial support is unticked, with a note.
+The list also records constraints outside the scope of mapping. Use a
+separate SHACL validator to check conformance across the dataset.
 Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/).
 
 ## SHACL Core
@@ -108,8 +110,7 @@ that has a second value.
 
 ## Beyond SHACL Core
 
-- [ ] SHACL-SPARQL (`sh:sparql`, custom constraint components)
-- [ ] Running a SHACL engine for what types cannot express
+- SHACL-SPARQL (`sh:sparql`, custom constraint components) is out of scope.
 - [ ] Shapes split over several files (`owl:imports`). Until then, a reference to a shape in another file is a type error
 
 ## Mapper and tooling
@@ -129,4 +130,4 @@ that has a second value.
 - [ ] Caching of property reads
 - [ ] An editor extension that hands `.ttl` files to the TypeScript language server
 
-What to do about the unticked items is in [plan.md](plan.md).
+See [plan.md](plan.md) for the mapping features planned next.

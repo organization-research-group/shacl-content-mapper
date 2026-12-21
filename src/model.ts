@@ -74,7 +74,19 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   const named = new Map<string, NamedShape>(); // by IRI
   const exportNames = new Set<string>();
-  const inProgress = new Set<string>(); // blank-node shapes being built
+  /** The blank-node shapes and constraints being worked out, each of which contains the next. */
+  const expanding = new Set<string>();
+  /** Works out what `node` says, unless that is already being done further up: then it has no finite type. */
+  function expand(node: Term, work: () => Described): Described {
+    const key = `${node.termType} ${node.value}`;
+    if (expanding.has(key)) return { type: { kind: "term" }, omitted: [RECURSIVE] };
+    expanding.add(key);
+    try {
+      return work();
+    } finally {
+      expanding.delete(key);
+    }
+  }
 
   const shapesTargeting = new Map<string, Term[]>();
   for (const { subject, object: cls } of store.getQuads(null, nn(SH + "targetClass"), null, null))
@@ -86,10 +98,10 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     has(node, SH + "targetClass");
 
   /** A reference to the shape at `node`, building it on first use. */
-  function reference(node: Term): ValueType {
+  function reference(node: Term): Described {
     if (node.termType === "NamedNode") {
       const existing = named.get(node.value);
-      if (existing) return { kind: "shape", name: existing.name };
+      if (existing) return exactly({ kind: "shape", name: existing.name });
       const shape: NamedShape = {
         name: unique(pascalCase(localName(node.value)), exportNames) as ShapeName,
         iri: node.value,
@@ -104,15 +116,10 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       Object.assign(shape, shapeBody(node));
       // A shape that is itself a class targets that class.
       if (has(node, RDF + "type", RDFS + "Class")) shape.targetClasses.push(node.value);
-      return { kind: "shape", name: shape.name };
+      return exactly({ kind: "shape", name: shape.name });
     }
-    // A blank-node shape cannot be referred to by name, so one that refers
-    // back to itself has no finite type.
-    if (inProgress.has(node.value)) return { kind: "term" };
-    inProgress.add(node.value);
-    const shape = shapeBody(node);
-    inProgress.delete(node.value);
-    return { kind: "inline", shape };
+    // A blank-node shape cannot be referred to by name.
+    return expand(node, () => exactly({ kind: "inline", shape: shapeBody(node) }));
   }
 
   /** Whether a named node is the subject of no triple, so the file does not say what shape it is. */
@@ -221,6 +228,10 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
    * out cannot disagree.
    */
   function described(node: Term): Described {
+    return expand(node, () => constraints(node));
+  }
+
+  function constraints(node: Term): Described {
     const decided = deciding(node);
     const own = store
       .getPredicates(node, null, null)
@@ -274,11 +285,10 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
         const member = described(constraint);
         return { type: { kind: "list", member: member.type }, omitted: member.omitted };
       }
-      case "node":
-        return exactly(
-          undescribed(constraint, objectRange(node, SH + "node", constraint)) ??
-            reference(constraint),
-        );
+      case "node": {
+        const missing = undescribed(constraint, objectRange(node, SH + "node", constraint));
+        return missing ? exactly(missing) : reference(constraint);
+      }
       case "or":
       case "xone": {
         const members = cells(constraint).flatMap((cell) =>
@@ -288,7 +298,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
             return missing
               ? exactly(missing)
               : isNodeShape(member)
-                ? exactly(reference(member))
+                ? reference(member)
                 : described(member);
           }),
         );
@@ -312,7 +322,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       case "class": {
         // Narrowed to a shape only when exactly one shape targets the class.
         const [only, ...others] = shapesTargeting.get(constraint.value) ?? [];
-        return exactly(only && others.length === 0 ? reference(only) : { kind: "iri" });
+        return only && others.length === 0 ? reference(only) : exactly({ kind: "iri" });
       }
     }
   }
@@ -377,6 +387,9 @@ interface Described {
 }
 
 const exactly = (type: ValueType): Described => ({ type, omitted: [] });
+
+/** Stands among the omitted constraints for one that contains itself. */
+const RECURSIVE = "a constraint that refers to itself";
 
 function cardinality(min: number, max: number): Cardinality {
   if (max === 1)

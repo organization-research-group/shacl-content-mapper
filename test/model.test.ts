@@ -340,4 +340,44 @@ test("a blank-node shape that refers to itself falls back to a term", () => {
   const [p] = shapes["S" as ShapeName]?.properties ?? [];
   assert.ok(p?.value.kind === "inline");
   assert.deepEqual(p.value.shape.properties[0]?.value, { kind: "term" });
+  assert.deepEqual(p.value.shape.properties[0]?.untyped, ["a constraint that refers to itself"]);
+});
+
+test("a constraint that contains itself ends in a term, and one used twice is worked out twice", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:S a sh:NodeShape ;
+      sh:property _:direct , _:mutual , [ sh:path ex:list ; sh:property _:members ] ,
+        [ sh:path ex:first ; sh:or ( _:shared ex:S ) ] , [ sh:path ex:second ; sh:or ( _:shared ex:S ) ] ,
+        [ sh:path ex:self ; sh:node ex:S ] .
+    _:direct sh:path ex:direct ; sh:or ( _:direct ex:S ) .
+    _:mutual sh:path ex:mutual ; sh:or ( _:other ex:S ) .
+    _:other sh:or ( _:mutual ex:S ) ; sh:pattern "x" .
+    _:members sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:property _:members .
+    _:shared sh:datatype xsd:string ; sh:pattern "x" .`);
+  const s = { kind: "shape", name: "S" };
+  const term = { kind: "term" };
+  const string = {
+    kind: "literal",
+    datatype: "http://www.w3.org/2001/XMLSchema#string",
+    as: "string",
+  };
+  const recursive = "a constraint that refers to itself";
+  const properties = shapes["S" as ShapeName]?.properties ?? [];
+  assert.deepEqual(
+    Object.fromEntries(properties.map((each) => [each.name, [each.value, each.untyped]])),
+    {
+      direct: [{ kind: "union", members: [term, s] }, [recursive]],
+      mutual: [
+        { kind: "union", members: [{ kind: "union", members: [term, s] }, s] },
+        [recursive, "sh:pattern"],
+      ],
+      list: [{ kind: "list", member: { kind: "list", member: term } }, [recursive]],
+      // Not a loop: the same constraint under two properties.
+      first: [{ kind: "union", members: [string, s] }, ["sh:pattern"]],
+      second: [{ kind: "union", members: [string, s] }, ["sh:pattern"]],
+      self: [s, []],
+    },
+  );
 });

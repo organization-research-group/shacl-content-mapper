@@ -25,7 +25,10 @@ export type { Literal, Model, Term };
 
 /** An IRI, as a string. */
 export type IRI = string;
-/** Value of an `xsd:dateTime` literal. One without a timezone is read as UTC. */
+/**
+ * Value of an `xsd:dateTime` literal. One without a timezone is read as UTC.
+ * A `Date` cannot be frozen, and objects share it, so copy it before changing it.
+ */
 export type DateValue = Date;
 /** Value of an `rdf:langString` literal. */
 export interface LangString {
@@ -312,6 +315,8 @@ class Mapping {
   private fill(entry: Entry): void {
     for (const property of entry.shape.properties)
       entry.object[property.name] = this.read(property, { entry, path: [property.name] });
+    // Roots share objects, so no caller may change what another one sees.
+    Object.freeze(entry.object);
   }
 
   private fail({ entry, path }: Place, reason: string): never {
@@ -335,7 +340,7 @@ class Mapping {
         return values()[0];
       case "many":
         expect(cardinality.min, cardinality.max ?? Infinity);
-        return values();
+        return Object.freeze(values());
     }
   }
 
@@ -393,7 +398,7 @@ class Mapping {
           );
           cell = rest;
         }
-        return members;
+        return Object.freeze(members);
       }
       case "union": {
         const member = type.members.find((candidate) => this.accepts(term, candidate));
@@ -550,7 +555,7 @@ function literalValue(term: Literal, as: Representation, fail: Fail): unknown {
       return date ?? invalid("date");
     }
     case "langString":
-      return { value: term.value, language: term.language } satisfies LangString;
+      return Object.freeze({ value: term.value, language: term.language } satisfies LangString);
     case "term":
       return term;
   }

@@ -334,6 +334,21 @@ test("a node that does not fit its shape is not mapped", () => {
   assert.throws(mapping(`${fits} ; ex:homepage "text"`), ShapeError);
 });
 
+test("objects, arrays and language strings cannot be changed, since roots share them", () => {
+  const store = data(`
+    ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" ; ex:maker ex:m ; ex:tag "tandwiel"@nl ; ex:steps ( "cut" ) .
+    ex:w2 a ex:Widget ; ex:label "Tooth" ; ex:status "draft" ; ex:maker ex:m .
+    ex:m a ex:Maker ; ex:name "Ada" ; ex:alias "A" .`);
+  const [first, second] = WidgetShape.all(store) as any[];
+  assert.throws(() => (first.maker.fullName = "Bo"), TypeError);
+  assert.throws(() => first.maker["ex:alias"].push("B"), TypeError);
+  assert.throws(() => first.part.push(second), TypeError);
+  assert.throws(() => first.steps.push("fold"), TypeError);
+  assert.throws(() => (first.tag[0].value = "wiel"), TypeError);
+  assert.throws(() => (first.extra = 1), TypeError);
+  assert.deepEqual([second.maker.fullName, second.maker["ex:alias"]], ["Ada", ["A"]]);
+});
+
 test("properties are the object's own, so a copy has them", () => {
   const w = widget(data(`ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" .`), "w");
   assert.deepEqual(Object.keys(w).slice(0, 4), ["$shape", "$node", "label", "weight"]);

@@ -170,7 +170,9 @@ span files. At runtime, a value of such a property fails the mapping.
 Properties are plain values on the object itself, so `{ ...book }` copies
 them and nothing is read from the dataset afterwards. Within one call, a
 node that several objects refer to is one object, and a cycle in the data is
-a cycle of objects. JSON holds nested shapes in full. A node that is already
+a cycle of objects. Objects, their arrays and language strings are frozen.
+A `Date` cannot be, so copy one before changing it, and RDF/JS terms are
+left as the dataset gave them. JSON holds nested shapes in full. A node that is already
 being written further up has only `$shape` and `$node`, so a cycle ends there.
 
 One constraint decides a property's type: the first that is present of a

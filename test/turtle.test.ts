@@ -67,6 +67,56 @@ test("an object that no token stands for has no location, and not that of the to
   assert.equal(at(second, `${RDF}rest`, nil), undefined);
 });
 
+test("each object is located at its own token, whatever is written before or after it", () => {
+  const text = `@prefix ex: <${EX}> .
+ex:s ex:one ("apple") ;
+  ex:two ( "a" "b" ) ;
+  ex:mixed ( "c" ex:d 5 "e"@en "6"^^ex:t true "f" ( "g" ) "h" [ ex:in "i" ; ex:of [ ] ] ex:j () ex:k ) ;
+  ex:after [ ex:q [ ] ] , ex:l , "m" , () , ex:n .
+`;
+  const turtle = parse(text);
+  // Every triple whose object is not a blank node, as the object is written. `-` where it is not.
+  const written = turtle.store
+    .getQuads(null, null, null, null)
+    .filter(({ object }) => object.termType !== "BlankNode")
+    .map(({ subject, predicate, object }) => {
+      const range = turtle.objectRange(subject, predicate.value, object);
+      const local = (iri: string) =>
+        iri.slice(Math.max(iri.lastIndexOf("#"), iri.lastIndexOf("/")) + 1);
+      const term = object.termType === "Literal" ? `"${object.value}"` : local(object.value);
+      return `${local(predicate.value)} ${term} ${range ? text.slice(range.start, range.end) : "-"}`;
+    });
+  assert.deepEqual(
+    written.sort(),
+    [
+      // A literal waits for the token after it, which may be a term itself.
+      `first "5" 5`,
+      `first "6" "6"`,
+      `first "a" "a"`,
+      `first "apple" "apple"`,
+      `first "b" "b"`,
+      `first "c" "c"`,
+      `first "e" "e"`,
+      `first "f" "f"`,
+      `first "g" "g"`,
+      `first "h" "h"`,
+      `first "true" true`,
+      "first d ex:d",
+      "first j ex:j",
+      "first k ex:k",
+      // `()` among the members of a list, and as an object of its own.
+      "first nil -",
+      "after l ex:l",
+      `after "m" "m"`,
+      "after n ex:n",
+      "after nil -",
+      `in "i" "i"`,
+      // The end of each list.
+      ...Array<string>(4).fill("rest nil -"),
+    ].sort(),
+  );
+});
+
 test("a literal written over several lines is located from its first quote to its last", () => {
   for (const eol of ["\n", "\r\n", "\r"]) {
     const long = `"""one${eol}two${eol}${eol}  three"""`;

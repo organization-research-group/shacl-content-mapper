@@ -64,12 +64,18 @@ export function parseTurtle(content: string): ParseResult {
   let subjectToken: Token | undefined; // first token of the current statement
   let atStatementStart = true;
   let directiveTokens = 0; // tokens left in a PREFIX or BASE directive
-  let lastTermToken: Token | undefined; // last IRI, prefixed name or literal
+  // Which token an object was written as. An IRI or a number in a list makes
+  // its triple while its own token is processed. Everything else makes it
+  // later: at the punctuation that follows, or for a string, at the next
+  // token, which may be the next member of a list and make a triple too.
+  let currentTerm: Token | undefined; // the IRI, prefixed name or literal being processed
+  let waitingTerm: Token | undefined; // the last one that made no triple while it was
   let lastBlankNode: BlankNode | undefined; // made while processing the current token
 
   const hooks = {
     onToken(token: Token) {
       lastBlankNode = undefined;
+      currentTerm = undefined;
       if (directiveTokens > 0) {
         // SPARQL-style directives have no closing dot, so count their tokens.
         if (--directiveTokens === 0) atStatementStart = true;
@@ -87,15 +93,10 @@ export function parseTurtle(content: string): ParseResult {
         case ".":
           atStatementStart = true;
           return;
-        case "(":
-        case ")":
-          // `()` and the end of a list are rdf:nil, which no term token stands for.
-          lastTermToken = undefined;
-          break;
         case "IRI":
         case "prefixed":
         case "literal":
-          lastTermToken = token;
+          currentTerm = token;
       }
       if (atStatementStart) {
         subjectToken = token;
@@ -105,6 +106,11 @@ export function parseTurtle(content: string): ParseResult {
     onTokenEnd(token: Token) {
       // A `[` inside a list creates the list cell first and the node last.
       if (token.type === "[" && lastBlankNode) nodeRanges.set(key(lastBlankNode), rangeOf(token));
+      // What comes before a bracket is a predicate, or a member whose triple is made by now.
+      // Neither is where a later object is: `ex:p ()` is rdf:nil, which no token stands for.
+      if (token.type === "(" || token.type === "[") waitingTerm = undefined;
+      else if (currentTerm) waitingTerm = currentTerm;
+      currentTerm = undefined;
     },
   };
 
@@ -122,10 +128,14 @@ export function parseTurtle(content: string): ParseResult {
       // In Turtle, a named subject is always the subject of the statement itself.
       if (subject.termType === "NamedNode" && subjectToken && !nodeRanges.has(key(subject)))
         nodeRanges.set(key(subject), rangeOf(subjectToken));
-      // A triple with an IRI or literal object is created no later than the
-      // punctuation after it, so the last term token is that object.
-      if (object.termType !== "BlankNode" && lastTermToken)
-        objectRanges.set(tripleKey(subject, predicate.value, object), rangeOf(lastTermToken));
+      if (object.termType !== "BlankNode") {
+        // A term that has waited is the older, so its triple is the first to be
+        // made. A token locates one object, and rdf:nil at the end of a list none.
+        const token = waitingTerm ?? currentTerm;
+        if (waitingTerm) waitingTerm = undefined;
+        else currentTerm = undefined;
+        if (token) objectRanges.set(tripleKey(subject, predicate.value, object), rangeOf(token));
+      }
       return DataFactory.quad(subject, predicate, object, graph);
     },
   };

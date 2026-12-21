@@ -10,5 +10,7 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts"],
+  // These import a shapes file, so they have a tsconfig that names the mapper.
+  "exclude": ["test/acceptance"]
 }

@@ -4,23 +4,13 @@ import test from "node:test";
 import { Parser, Store } from "n3";
 import { buildModel } from "../src/model.ts";
 import { instantiate, ShapeError } from "../src/runtime.ts";
-import { parseTurtle } from "../src/turtle.ts";
+import { data, EX, parse, shapes } from "./helpers.ts";
 
-const parsed = parseTurtle(
-  readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8"),
+const { WidgetShape } = instantiate(
+  buildModel(parse(readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8"))),
 );
-assert.ok(parsed.ok);
-const { WidgetShape } = instantiate(buildModel(parsed.turtle));
 assert.ok(WidgetShape);
 
-const EX = "http://example.org/";
-const data = (turtle: string) =>
-  new Store(
-    new Parser().parse(`
-      @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
-      @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-      ${turtle}`),
-  );
 // The generated interfaces are what type these objects in real use.
 const widget = (store: Store, node: string) => WidgetShape.from(store, EX + node) as any;
 
@@ -249,13 +239,10 @@ test("a node that cannot be mapped is read once, and fails each root that leads 
 });
 
 test("the depth of the data is not limited by the stack", () => {
-  const chainParsed = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+  const { Link } = shapes(`
     ex:Link a sh:NodeShape ; sh:targetClass ex:LinkClass ;
       sh:property [ sh:path ex:next ; sh:node ex:Link ] ;
       sh:property [ sh:path ex:label ; sh:datatype xsd:string ; sh:maxCount 1 ] .`);
-  assert.ok(chainParsed.ok);
-  const { Link } = instantiate(buildModel(chainParsed.turtle));
   assert.ok(Link);
   const length = 5000;
   const chain = Array.from(
@@ -286,11 +273,8 @@ test("an exception that is not about the data is not caught", () => {
 });
 
 test("from maps the node it is given, and all maps each target once", () => {
-  const parsedTargets = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+  const { Thing } = shapes(`
     ex:Thing a sh:NodeShape ; sh:targetClass ex:A, ex:B ; sh:property [ sh:path ex:next ; sh:node ex:Thing ] .`);
-  assert.ok(parsedTargets.ok);
-  const { Thing } = instantiate(buildModel(parsedTargets.turtle));
   assert.ok(Thing);
   const store = data(
     `ex:both a ex:A, ex:B ; ex:next ex:a . ex:a a ex:A . ex:other a ex:C ; ex:next ex:both .`,
@@ -484,16 +468,13 @@ test("JSON writes a blank node in full, and stops where it is being written alre
 });
 
 test("JSON of books and their authors does not grow with the ways from one to another", () => {
-  const library = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+  const { BookShape } = shapes(`
     ex:BookShape a sh:NodeShape ; sh:targetClass ex:Book ;
       sh:property [ sh:path ex:title ; sh:datatype xsd:string ; sh:maxCount 1 ] ;
       sh:property [ sh:path ex:author ; sh:node ex:PersonShape ] .
     ex:PersonShape a sh:NodeShape ;
       sh:property [ sh:path ex:name ; sh:datatype xsd:string ; sh:maxCount 1 ] ;
       sh:property [ sh:path [ sh:inversePath ex:author ] ; sh:name "books" ; sh:node ex:BookShape ] .`);
-  assert.ok(library.ok);
-  const { BookShape } = instantiate(buildModel(library.turtle));
   assert.ok(BookShape);
   // Five people wrote five books together.
   const five = [0, 1, 2, 3, 4];
@@ -520,11 +501,8 @@ test("a property shape that two shapes share checks its values in whichever is d
   const a = "ex:A a sh:NodeShape ; sh:property ex:Friend .";
   const b = "ex:B a sh:NodeShape ; sh:property ex:Friend .";
   for (const declared of [`${a} ${b}`, `${b} ${a}`]) {
-    const friends = parseTurtle(`
-      @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+    const { A } = shapes(`
       ${declared} ex:Friend sh:path ex:friend ; sh:node ex:B .`);
-    assert.ok(friends.ok);
-    const { A } = instantiate(buildModel(friends.turtle));
     assert.ok(A);
     const [friend] = (A.from(data(`ex:a ex:friend ex:b . ex:b ex:friend ex:b .`), `${EX}a`) as any)
       .friend;
@@ -539,14 +517,11 @@ test("a property shape that two shapes share checks its values in whichever is d
 });
 
 test("a value described by nested properties is an object with those properties", () => {
-  const orders = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+  const { OrderShape } = shapes(`
     ex:OrderShape a sh:NodeShape ;
       sh:property [ sh:path ex:address ; sh:maxCount 1 ;
         sh:property [ sh:path ex:city ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] ;
         sh:property [ sh:path ex:line ; sh:datatype xsd:string ] ] .`);
-  assert.ok(orders.ok);
-  const { OrderShape } = instantiate(buildModel(orders.turtle));
   assert.ok(OrderShape);
   const order = (turtle: string, node: string) => OrderShape.from(data(turtle), EX + node) as any;
 
@@ -576,16 +551,13 @@ test("a value described by nested properties is an object with those properties"
 });
 
 test("a literal must have the lexical form of its datatype", () => {
-  const lexical = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+  const { Reading } = shapes(`
     ex:Reading a sh:NodeShape ;
       sh:property [ sh:path ex:integer ; sh:datatype xsd:integer ] ;
       sh:property [ sh:path ex:decimal ; sh:datatype xsd:decimal ] ;
       sh:property [ sh:path ex:double ; sh:datatype xsd:double ] ;
       sh:property [ sh:path ex:dateTime ; sh:datatype xsd:dateTime ] ;
       sh:property [ sh:path ex:dateTimeStamp ; sh:datatype xsd:dateTimeStamp ] .`);
-  assert.ok(lexical.ok);
-  const { Reading } = instantiate(buildModel(lexical.turtle));
   assert.ok(Reading);
   /** The values of the property named after a datatype, for literals with the given lexical forms. */
   const read = (datatype: string, ...forms: string[]) => {
@@ -643,12 +615,9 @@ test("a literal must have the lexical form of its datatype", () => {
 });
 
 test("a number in sh:in is matched as the term it is written as, and returned as its value", () => {
-  const gauge = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+  const { Gauge } = shapes(`
     ex:Gauge a sh:NodeShape ;
       sh:property [ sh:path ex:limit ; sh:in ( "INF"^^xsd:double "-INF"^^xsd:double "NaN"^^xsd:double "1e999"^^xsd:double 0 ) ] .`);
-  assert.ok(gauge.ok);
-  const { Gauge } = instantiate(buildModel(gauge.turtle));
   assert.ok(Gauge);
   const limits = (values: string) =>
     (Gauge.from(data(`ex:g ex:limit ${values} .`), `${EX}g`) as any).limit;
@@ -661,19 +630,16 @@ test("a number in sh:in is matched as the term it is written as, and returned as
 });
 
 test("union members that are shapes are told apart by target class", () => {
-  const unionParsed = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+  const { Shelf } = shapes(`
     ex:Shelf a sh:NodeShape ; sh:property [ sh:path ex:holds ; sh:or ( ex:Book ex:Box ) ] .
     ex:Book a sh:NodeShape ; sh:targetClass ex:BookClass .
     ex:Box a sh:NodeShape ; sh:targetClass ex:BoxClass .`);
-  assert.ok(unionParsed.ok);
-  const { Shelf } = instantiate(buildModel(unionParsed.turtle));
   assert.ok(Shelf);
   const store = data(`
     ex:shelf ex:holds ex:b1, ex:x1 . ex:b1 a ex:BookClass . ex:x1 a ex:BoxClass .
     ex:odd ex:holds ex:untyped .`);
-  const shapes = (Shelf.from(store, `${EX}shelf`) as any).holds.map((each: any) => each.$shape);
-  assert.deepEqual(shapes.sort(), ["Book", "Box"]);
+  const held = (Shelf.from(store, `${EX}shelf`) as any).holds.map((each: any) => each.$shape);
+  assert.deepEqual(held.sort(), ["Book", "Box"]);
   assert.throws(
     () => (Shelf.from(store, `${EX}odd`) as any).holds,
     /is not a node for Book .*, or a node for Box/,
@@ -684,9 +650,7 @@ test("a union takes the member with the closest claim to a value, wherever it is
   const list = `[ sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:datatype xsd:string ] ]`;
   const term = `[ sh:minLength 3 ]`;
   const iri = `[ sh:nodeKind sh:IRI ]`;
-  const ranked = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
-    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+  const { Shelf } = shapes(`
     ex:Shelf a sh:NodeShape ;
       sh:property [ sh:path ex:termFirst ; sh:or ( ${term} ex:Book ) ] , [ sh:path ex:termLast ; sh:or ( ex:Book ${term} ) ] ;
       sh:property [ sh:path ex:iriFirst ; sh:or ( ${iri} ex:Book ) ] , [ sh:path ex:iriLast ; sh:or ( ex:Book ${iri} ) ] ;
@@ -694,8 +658,6 @@ test("a union takes the member with the closest claim to a value, wherever it is
       sh:property [ sh:path ex:any ; sh:or ( ${term} ex:Note ${iri} ${list} [ sh:datatype xsd:string ] ex:Book ) ] .
     ex:Book a sh:NodeShape ; sh:targetClass ex:BookClass ; sh:property [ sh:path ex:title ; sh:datatype xsd:string ; sh:maxCount 1 ] .
     ex:Note a sh:NodeShape ; sh:property [ sh:path ex:text ; sh:datatype xsd:string ; sh:maxCount 1 ] .`);
-  assert.ok(ranked.ok);
-  const { Shelf } = instantiate(buildModel(ranked.turtle));
   assert.ok(Shelf);
   const store = data(`
     ex:shelf ex:termFirst ex:book ; ex:termLast ex:book ; ex:iriFirst ex:book ; ex:iriLast ex:book ;
@@ -734,25 +696,21 @@ test("a union takes the member with the closest claim to a value, wherever it is
 });
 
 test("an instance of a subclass is a target, and in a union the shape of its own class comes first", () => {
-  const gears = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+  const { Part, Gear, Box } = shapes(`
     ex:Part a sh:NodeShape ; sh:targetClass ex:PartClass .
     ex:Gear a sh:NodeShape ; sh:targetClass ex:GearClass .
     ex:Box a sh:NodeShape ;
       sh:property [ sh:path ex:holds ; sh:or ( ex:Part ex:Gear ) ; sh:maxCount 1 ] ;
       sh:property [ sh:path ex:keeps ; sh:xone ( ex:Gear ex:Part ) ; sh:maxCount 1 ] .`);
-  assert.ok(gears.ok);
-  const { Part, Gear, Box } = instantiate(buildModel(gears.turtle));
   assert.ok(Part && Gear && Box);
   const classes = `
-    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
     ex:GearClass rdfs:subClassOf ex:PartClass . ex:SprocketClass rdfs:subClassOf ex:GearClass .
     # A class above itself, and two above each other.
     ex:PartClass rdfs:subClassOf ex:PartClass .
     ex:Loop rdfs:subClassOf ex:Pool . ex:Pool rdfs:subClassOf ex:Loop .
     ex:part a ex:PartClass . ex:gear a ex:GearClass . ex:sprocket a ex:SprocketClass .
     ex:both a ex:GearClass, ex:PartClass . ex:loop a ex:Loop . ex:other a ex:Other .`;
-  const store = new Store(new Parser().parse(`@prefix ex: <${EX}> . ${classes}`));
+  const store = data(classes);
   const names = (nodes: any[]) => nodes.map((each) => each.$node.value.slice(EX.length)).sort();
 
   // Each once, though ex:both is found by two classes.
@@ -800,12 +758,9 @@ test("sh:nodeKind alone gives the term: an IRI as a string, a blank node or lite
     "IRIOrLiteral",
     "BlankNodeOrLiteral",
   ];
-  const parsedKinds = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+  const { Thing } = shapes(`
     ex:Thing a sh:NodeShape ;
       sh:property ${kinds.map((kind) => `[ sh:path ex:${kind} ; sh:name "${kind.toLowerCase()}" ; sh:maxCount 1 ; sh:nodeKind sh:${kind} ]`)} .`);
-  assert.ok(parsedKinds.ok);
-  const { Thing } = instantiate(buildModel(parsedKinds.turtle));
   assert.ok(Thing);
   /** What each kind of property makes of a term, or that it does not take it. */
   const read = (term: string) =>
@@ -842,14 +797,11 @@ test("sh:nodeKind alone gives the term: an IRI as a string, a blank node or lite
 });
 
 test("a value of a class with no one shape is the node: an IRI as a string, a blank node as it is", () => {
-  const classes = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+  const { Thing } = shapes(`
     ex:Thing a sh:NodeShape ;
       sh:property [ sh:path ex:owner ; sh:class ex:Agent ; sh:maxCount 1 ] ;
       sh:property [ sh:path ex:named ; sh:class ex:Agent ; sh:nodeKind sh:IRI ; sh:maxCount 1 ] ;
       sh:property [ sh:path ex:nothing ; sh:class ex:Agent ; sh:nodeKind sh:Literal ; sh:maxCount 1 ] .`);
-  assert.ok(classes.ok);
-  const { Thing } = instantiate(buildModel(classes.turtle));
   assert.ok(Thing);
   const thing = (turtle: string) => Thing.from(data(`ex:t ${turtle} .`), `${EX}t`) as any;
 
@@ -869,8 +821,7 @@ test("a value of a class with no one shape is the node: an IRI as a string, a bl
 });
 
 test("sh:nodeKind beside sh:node or sh:or rejects a term of another kind", () => {
-  const kinds = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+  const { Book } = shapes(`
     ex:Book a sh:NodeShape ; sh:targetClass ex:BookClass ;
       sh:property [ sh:path ex:author ; sh:node ex:Person ; sh:nodeKind sh:IRI ] ;
       sh:property [ sh:path ex:publisher ; sh:or ( ex:Press ex:Person ) ; sh:nodeKind sh:IRI ] ;
@@ -879,8 +830,6 @@ test("sh:nodeKind beside sh:node or sh:or rejects a term of another kind", () =>
       sh:property [ sh:path ex:ghost ; sh:node ex:Person ; sh:nodeKind sh:BlankNode ] .
     ex:Person a sh:NodeShape ; sh:targetClass ex:PersonClass .
     ex:Press a sh:NodeShape ; sh:targetClass ex:PressClass .`);
-  assert.ok(kinds.ok);
-  const { Book } = instantiate(buildModel(kinds.turtle));
   assert.ok(Book);
   const store = data(`
     ex:named ex:author ex:ada ; ex:publisher ex:press ; ex:about ex:ada .
@@ -891,30 +840,27 @@ test("sh:nodeKind beside sh:node or sh:or rejects a term of another kind", () =>
     ex:namedGhost ex:ghost ex:ada .
     ex:ada a ex:PersonClass . ex:press a ex:PressClass .`);
   const book = (node: string) => Book.from(store, EX + node) as any;
-  const shapes = (values: any[]) => values.map((each) => each.$shape);
+  const shapeNames = (values: any[]) => values.map((each) => each.$shape);
 
-  assert.deepEqual(shapes(book("named").author), ["Person"]);
-  assert.deepEqual(shapes(book("named").publisher), ["Press"]);
-  assert.deepEqual(shapes(book("named").about), ["Person"]);
+  assert.deepEqual(shapeNames(book("named").author), ["Person"]);
+  assert.deepEqual(shapeNames(book("named").publisher), ["Press"]);
+  assert.deepEqual(shapeNames(book("named").about), ["Person"]);
   assert.throws(() => book("blankAuthor"), /Book\.author of .*: _:\S+ is not an IRI$/);
   assert.throws(() => book("blankPublisher"), /Book\.publisher of .*: _:\S+ is not an IRI$/);
   assert.throws(
     () => book("blankAbout"),
     /is not an IRI that is a node for Person .*, or a node for Press/,
   );
-  assert.deepEqual(shapes(book("blankReviewer").reviewer), ["Person"]);
-  assert.deepEqual(shapes(book("blankReviewer").ghost), ["Person"]);
+  assert.deepEqual(shapeNames(book("blankReviewer").reviewer), ["Person"]);
+  assert.deepEqual(shapeNames(book("blankReviewer").ghost), ["Person"]);
   assert.throws(() => book("namedGhost"), /Book\.ghost of .*: <.*ada> is not a blank node$/);
 });
 
 test("a value where the shape is not described fails the mapping", () => {
-  const undescribed = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+  const { Book } = shapes(`
     ex:Book a sh:NodeShape ; sh:targetClass ex:BookClass ;
       sh:property [ sh:path ex:author ; sh:node ex:PersonShap ] ;
       sh:property [ sh:path ex:about ; sh:or ( ex:Book ex:PersonShap ) ] .`);
-  assert.ok(undescribed.ok);
-  const { Book } = instantiate(buildModel(undescribed.turtle));
   assert.ok(Book);
   const store = data(`
     ex:b1 a ex:BookClass ; ex:author ex:ada .
@@ -961,16 +907,12 @@ test("an RDF list is read in order, duplicates included", () => {
 
 test("counts on the members of a list count its distinct terms", () => {
   const members = "sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )";
-  const counted = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
-    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+  const { TeamShape } = shapes(`
     ex:TeamShape a sh:NodeShape ;
       sh:property [ sh:path ex:lead ; sh:maxCount 1 ; sh:property [ ${members} ; sh:nodeKind sh:IRI ; sh:maxCount 1 ] ] ;
       sh:property [ sh:path ex:pair ; sh:maxCount 1 ; sh:property [ ${members} ; sh:nodeKind sh:IRI ; sh:minCount 2 ] ] ;
       sh:property [ sh:path ex:score ; sh:maxCount 1 ;
         sh:property [ ${members} ; sh:datatype xsd:decimal ; sh:minCount 2 ; sh:maxCount 3 ] ] .`);
-  assert.ok(counted.ok);
-  const { TeamShape } = instantiate(buildModel(counted.turtle));
   assert.ok(TeamShape);
   const team = (turtle: string) => TeamShape.from(data(`ex:t ${turtle} .`), `${EX}t`) as any;
 
@@ -1007,8 +949,7 @@ test("counts on the members of a list count its distinct terms", () => {
 });
 
 test("paths yield each reachable node once, and closures terminate on cycles", () => {
-  const pathsParsed = parseTurtle(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+  const { Node } = shapes(`
     ex:Node a sh:NodeShape ;
       sh:property [ sh:name "next" ; sh:path ex:next ; sh:nodeKind sh:IRI ] ;
       sh:property [ sh:name "previous" ; sh:path [ sh:inversePath ex:next ] ; sh:nodeKind sh:IRI ] ;
@@ -1019,8 +960,6 @@ test("paths yield each reachable node once, and closures terminate on cycles", (
       sh:property [ sh:name "reachable" ; sh:path [ sh:zeroOrMorePath ex:next ] ; sh:nodeKind sh:IRI ] ;
       sh:property [ sh:name "after" ; sh:path [ sh:oneOrMorePath ex:next ] ; sh:nodeKind sh:IRI ] ;
       sh:property [ sh:name "labels ahead" ; sh:path ( [ sh:oneOrMorePath ex:next ] ex:label ex:nothing ) ] .`);
-  assert.ok(pathsParsed.ok);
-  const { Node } = instantiate(buildModel(pathsParsed.turtle));
   assert.ok(Node);
   // a -> b -> c -> d, and a loop e -> f -> e.
   const store = data(`

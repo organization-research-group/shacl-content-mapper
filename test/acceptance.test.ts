@@ -7,9 +7,9 @@ import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { tsc } from "./helpers.ts";
 
 const project = fileURLToPath(new URL("./acceptance/", import.meta.url));
-const tsc = fileURLToPath(new URL("../../node_modules/.bin/tsc", import.meta.url));
 // Without the variable a file would report to this test run, not print its own result.
 const env = { ...process.env };
 delete env.NODE_TEST_CONTEXT;

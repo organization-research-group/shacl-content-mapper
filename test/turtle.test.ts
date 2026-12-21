@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DataFactory } from "n3";
-import { parseTurtle, type ParsedTurtle } from "../src/turtle.ts";
+import { parseTurtle } from "../src/turtle.ts";
+import { EX, parse } from "./helpers.ts";
 
 const { namedNode } = DataFactory;
-const EX = "http://example.org/";
 
 const source = `@prefix ex: <${EX}> .
 PREFIX sh: <http://www.w3.org/ns/shacl#>
@@ -15,12 +15,6 @@ ex:Book a sh:NodeShape ;
 <${EX}Title>
     sh:path ex:title ; sh:name "tïtle" .
 `;
-
-function parse(text: string): ParsedTurtle {
-  const result = parseTurtle(text);
-  assert.ok(result.ok);
-  return result.turtle;
-}
 
 test("a named node is located where it is a statement's subject", () => {
   const turtle = parse(source);

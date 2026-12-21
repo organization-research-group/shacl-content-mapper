@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { transformShapes } from "../src/transform.ts";
+import { PREFIXES } from "./helpers.ts";
+
+/** What the shapes in a snippet become. A test that checks offsets passes its whole source to `transformShapes`. */
+const transformed = (body: string) => transformShapes(PREFIXES + body);
 
 const fixture = (name: string) =>
   readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -36,9 +40,7 @@ test("types follow the SHACL constraints", () => {
 });
 
 test("a number in sh:in is a literal type only when it is finite", () => {
-  const { text } =
-    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
-    @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+  const { text } = transformed(`
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:finite ; sh:in ( 1 -2.5 "1e3"^^xsd:double "+07"^^xsd:integer ) ] ;
       sh:property [ sh:path ex:limit ; sh:in ( "INF"^^xsd:double "-INF"^^xsd:double "NaN"^^xsd:double "1e999"^^xsd:double 0 ) ] ;
@@ -49,8 +51,7 @@ test("a number in sh:in is a literal type only when it is finite", () => {
 });
 
 test("sh:description comes first in a property's doc comment", () => {
-  const { text } =
-    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+  const { text } = transformed(`
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:a ; sh:description "The first letter.\\nOf several. */" ; sh:pattern "a" ] ;
       sh:property [ sh:path ex:b ] .`);
@@ -64,8 +65,7 @@ test("sh:description comes first in a property's doc comment", () => {
 });
 
 test("sh:nodeKind alone is typed by the kinds of term it allows", () => {
-  const { text } =
-    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+  const { text } = transformed(`
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:a ; sh:nodeKind sh:IRI ; sh:maxCount 1 ] ;
       sh:property [ sh:path ex:b ; sh:nodeKind sh:BlankNode ] ;
@@ -88,8 +88,7 @@ test("sh:nodeKind alone is typed by the kinds of term it allows", () => {
 });
 
 test("sh:class with no one shape is an IRI or a blank node, unless a node kind says which", () => {
-  const { text } =
-    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+  const { text } = transformed(`
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:a ; sh:class ex:C ; sh:maxCount 1 ] ;
       sh:property [ sh:path ex:b ; sh:class ex:C ] ;
@@ -105,8 +104,7 @@ test("sh:class with no one shape is an IRI or a blank node, unless a node kind s
 });
 
 test("a node kind or datatype that is not known is not taken for one that is", () => {
-  const { text } =
-    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+  const { text } = transformed(`
     ex:S a sh:NodeShape ;
       # Names that every JavaScript object answers to.
       sh:property [ sh:path ex:a ; sh:nodeKind sh:constructor ] ;
@@ -129,9 +127,7 @@ test("a node kind or datatype that is not known is not taken for one that is", (
 
 test("a list whose members have a minimum is a tuple with a first member", () => {
   const members = "sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )";
-  const { text } =
-    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
-    @prefix xsd: <http://www.w3.org/2001/XMLSchema#> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+  const { text } = transformed(`
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:any ; sh:maxCount 1 ; sh:property [ ${members} ; sh:datatype xsd:string ; sh:maxCount 2 ] ] ;
       sh:property [ sh:path ex:some ; sh:maxCount 1 ; sh:property [ ${members} ; sh:datatype xsd:string ; sh:minCount 1 ] ] ;
@@ -221,8 +217,7 @@ test("a reference to a shape the file does not describe is a name that cannot re
 });
 
 test("a constraint that did not decide the type is named in the doc comment", () => {
-  const { text } =
-    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+  const { text } = transformed(`
     ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:node ex:S ; sh:class ex:C ; sh:minLength 1 ] .`);
   assert.ok(
     text.includes(

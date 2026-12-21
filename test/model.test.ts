@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import type { Model, Property, ShapeName, ValueType } from "../src/ir.ts";
+import type { Property, ShapeName, ValueType } from "../src/ir.ts";
 import { buildModel } from "../src/model.ts";
-import { parseTurtle } from "../src/turtle.ts";
+import { EX, model, parse } from "./helpers.ts";
 
-function model(turtle: string): Model {
-  const result = parseTurtle(turtle);
-  assert.ok(result.ok);
-  return buildModel(result.turtle);
-}
-
-const small = model(readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8"));
+const small = buildModel(
+  parse(readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8")),
+);
 const widget = small.shapes["WidgetShape" as ShapeName];
 assert.ok(widget);
 const property = (name: string): Property => {
@@ -110,7 +106,6 @@ test("properties with the same local name are named by the predicate as written"
   /** Name -> predicate, for a shape with the given property shapes. */
   const names = (propertyShapes: string) => {
     const { shapes } = model(`
-      @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
       @prefix dc: <http://purl.org/dc/terms/> . @prefix schema: <http://schema.org/> .
       ex:S a sh:NodeShape ; sh:property ${propertyShapes} .`);
     return shapes["S" as ShapeName]?.properties.map((p) => [
@@ -164,7 +159,6 @@ test("properties with the same local name are named by the predicate as written"
 
 test("a property cannot be named toJSON, which the runtime defines", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
     ex:S a sh:NodeShape ; sh:property [ sh:path ex:toJSON ] .`);
   assert.deepEqual(
     shapes["S" as ShapeName]?.properties.map((p) => p.name),
@@ -181,8 +175,6 @@ test("what the type cannot express is recorded, not dropped silently", () => {
 
 test("a constraint that did not decide the value type is recorded", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
-    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:a ; sh:node ex:S ; sh:class ex:C ] ;
       sh:property [ sh:path ex:b ; sh:datatype xsd:string ; sh:in ( "x" ) ; sh:or ( ex:S ) ; sh:xone ( ex:S ) ] ;
@@ -204,8 +196,6 @@ test("a constraint that did not decide the value type is recorded", () => {
 
 test("constraints left out are recorded wherever they are written", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
-    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:a ; sh:node ex:S, ex:T ] ;
       sh:property [ sh:path ex:b ; sh:node ex:S, ex:Typo ] ;
@@ -247,8 +237,6 @@ test("a nested property with the list-member path makes the value a list", () =>
 
 test("nested properties make an inline shape when nothing else decides the type", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
-    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:a ; sh:maxCount 1 ;
         sh:property [ sh:path ex:x ; sh:datatype xsd:string ; sh:maxCount 1 ] , [ sh:path ex:y ; sh:node ex:S ] ] ;
@@ -282,8 +270,6 @@ test("nested properties make an inline shape when nothing else decides the type"
 
 test("what is not read at each level is recorded: a node kind SHACL does not have, and counts on a member of sh:or", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
-    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:a ; sh:nodeKind sh:Resource ; sh:minCount 1 ] ;
       sh:property [ sh:path ex:b ; sh:nodeKind sh:IRI ; sh:name "b" ; sh:description "B" ] ;
@@ -308,8 +294,6 @@ test("what is not read at each level is recorded: a node kind SHACL does not hav
 test("a deactivated property shape is left out, also where it would make a value a list", () => {
   const members = `sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`;
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
-    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:a ; sh:datatype xsd:string ; sh:property [ sh:deactivated true ; ${members} ; sh:datatype xsd:integer ] ] ;
       sh:property [ sh:path ex:b ; sh:deactivated true ] ;
@@ -338,7 +322,6 @@ test("sh:nodeKind alone says which terms a value may be", () => {
     "BlankNodeOrLiteral",
   ];
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
     ex:S a sh:NodeShape ; sh:property ${kinds.map((kind) => `[ sh:path ex:${kind} ; sh:nodeKind sh:${kind} ]`)} .`);
   const properties = shapes["S" as ShapeName]?.properties ?? [];
   assert.deepEqual(
@@ -360,7 +343,6 @@ test("sh:nodeKind alone says which terms a value may be", () => {
 
 test("sh:class is the one shape that targets the class, and otherwise a node of either kind", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
     ex:S a sh:NodeShape ; sh:targetClass ex:One, ex:Two ;
       sh:property [ sh:path ex:one ; sh:class ex:One ] ;
       sh:property [ sh:path ex:none ; sh:class ex:None ] ;
@@ -385,8 +367,6 @@ test("sh:class is the one shape that targets the class, and otherwise a node of 
 
 test("a shape that is also a class targets itself, for sh:class as for its own instances", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
-    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
     ex:Person a sh:NodeShape, rdfs:Class .
     # Said twice over, which is still one shape for the class.
     ex:Group a sh:NodeShape, rdfs:Class ; sh:targetClass ex:Group .
@@ -412,7 +392,6 @@ test("a shape that is also a class targets itself, for sh:class as for its own i
 
 test("a class is an IRI, so a literal that spells one names no class", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
     ex:Person a sh:NodeShape ; sh:targetClass ex:PersonClass, "http://example.org/Other" .
     ex:Team a sh:NodeShape ;
       sh:property [ sh:path ex:member ; sh:class ex:PersonClass ] ;
@@ -428,7 +407,6 @@ test("a class is an IRI, so a literal that spells one names no class", () => {
 
 test("sh:nodeKind beside another constraint is kept with it", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:a ; sh:node ex:S ; sh:nodeKind sh:IRI ] ;
       sh:property [ sh:path ex:b ; sh:or ( ex:S ex:T ) ; sh:nodeKind sh:IRI ] ;
@@ -461,7 +439,8 @@ test("a reference to a named shape that the file does not describe is not a shap
       sh:property [ sh:path ex:c ; sh:node dash:ListShape ] ;
       sh:property [ sh:path ex:d ; sh:node ex:Labelled ] .
     ex:Labelled <http://www.w3.org/2000/01/rdf-schema#label> "Only a label" .`;
-  const { shapes } = model(source);
+  // Offsets into the source are checked, so it is parsed as written.
+  const { shapes } = buildModel(parse(source));
   const [a, b, c, d] = shapes["S" as ShapeName]?.properties.map((each) => each.value) ?? [];
   const written = (value: ValueType | undefined) =>
     value?.kind === "undescribed" &&
@@ -488,7 +467,6 @@ test("a reference to a named shape that the file does not describe is not a shap
 });
 
 test("every form of property path is parsed", () => {
-  const EX = "http://example.org/";
   const p = (local: string) => ({ kind: "predicate", iri: EX + local });
   assert.deepEqual(property("label").path, p("label"));
   assert.deepEqual(property("partOf").path, { kind: "inverse", path: p("part") });
@@ -498,7 +476,6 @@ test("every form of property path is parsed", () => {
   });
 
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
     ex:S a sh:NodeShape ;
       sh:property [ sh:name "a" ; sh:path [ sh:alternativePath ( ex:x [ sh:inversePath ex:y ] ) ] ] ;
       sh:property [ sh:name "b" ; sh:path ( [ sh:zeroOrMorePath ex:x ] [ sh:oneOrMorePath ex:y ] [ sh:zeroOrOnePath ex:z ] ) ] ;
@@ -523,7 +500,6 @@ test("every form of property path is parsed", () => {
 
 test("a blank-node shape that refers to itself falls back to a term", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
     ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:node _:loop ] .
     _:loop sh:property [ sh:path ex:q ; sh:node _:loop ] .`);
   const [p] = shapes["S" as ShapeName]?.properties ?? [];
@@ -542,7 +518,6 @@ test("a property shape that two shapes share leads back to a named shape in whic
     ex:D a sh:NodeShape ; sh:property [ sh:path ex:d ; sh:or ( ex:Loop ) ] .`;
   for (const declared of [`${a} ${b}`, `${b} ${a}`]) {
     const { shapes } = model(`
-      @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
       ${declared} ${friend} ${loop}`);
     const value = (shape: string) =>
       shapes[shape as ShapeName]?.properties.map((each) => each.value);
@@ -561,8 +536,6 @@ test("a property shape that two shapes share leads back to a named shape in whic
 
 test("a constraint that contains itself ends in a term, and one used twice is worked out twice", () => {
   const { shapes } = model(`
-    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
-    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
     ex:S a sh:NodeShape ;
       sh:property _:direct , _:mutual , [ sh:path ex:list ; sh:property _:members ] ,
         [ sh:path ex:first ; sh:or ( _:shared ex:S ) ] , [ sh:path ex:second ; sh:or ( _:shared ex:S ) ] ,

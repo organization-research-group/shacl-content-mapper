@@ -7,9 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-
-const repo = fileURLToPath(new URL("../", import.meta.url));
+import { PREFIXES, repo, tsc } from "./helpers.ts";
 
 /** Type-checks a project made of the given files and returns what `tsc` prints, by line. */
 function check(t: test.TestContext, files: Record<string, string>): string[] {
@@ -36,7 +34,7 @@ function check(t: test.TestContext, files: Record<string, string>): string[] {
     ...files,
   }))
     writeFileSync(join(project, name), content);
-  const { stdout } = spawnSync(`${repo}node_modules/.bin/tsc`, ["--runExternalCode"], {
+  const { stdout } = spawnSync(tsc, ["--runExternalCode"], {
     cwd: project,
     encoding: "utf8",
   });
@@ -45,6 +43,7 @@ function check(t: test.TestContext, files: Record<string, string>): string[] {
 
 test("a shape the file does not describe is an error at the reference, beside the other type errors", (t) => {
   const errors = check(t, {
+    // Lines and columns of this file are checked, so its header is written out.
     "x.shapes.ttl": `@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix ex: <http://example.org/> .
 
@@ -68,11 +67,9 @@ export const titel = (book: BookShape) => book.titel;
 
 test("the result of safeFrom has a value only once success is checked", (t) => {
   const errors = check(t, {
-    "x.shapes.ttl": `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <http://example.org/> .
-
+    "x.shapes.ttl": `${PREFIXES}
 ex:BookShape a sh:NodeShape ;
-    sh:property [ sh:path ex:title ; sh:datatype <http://www.w3.org/2001/XMLSchema#string> ; sh:minCount 1 ; sh:maxCount 1 ] .
+    sh:property [ sh:path ex:title ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] .
 `,
     "main.ts": `import type { DatasetCore } from "@rdfjs/types";
 import { BookShape } from "./x.shapes.ttl";
@@ -96,10 +93,7 @@ export const strict: string[] = BookShape.all(store).map((book) => BookShape.fro
 
 test("numbers in sh:in that have no literal type still compile", (t) => {
   const errors = check(t, {
-    "x.shapes.ttl": `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <http://example.org/> .
-@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
-
+    "x.shapes.ttl": `${PREFIXES}
 ex:GaugeShape a sh:NodeShape ;
     sh:property [ sh:path ex:limit ; sh:maxCount 1 ;
         sh:in ( "INF"^^xsd:double "-INF"^^xsd:double "NaN"^^xsd:double "1e999"^^xsd:double 0 ) ] .

@@ -179,6 +179,31 @@ test("a constraint that did not decide the value type is recorded", () => {
   ]);
 });
 
+test("constraints left out are recorded wherever they are written", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:a ; sh:node ex:S, ex:T ] ;
+      sh:property [ sh:path ex:b ; sh:node ex:S, ex:Typo ] ;
+      sh:property [ sh:path ex:c ; sh:or ( [ sh:node ex:S ; sh:class ex:C ] ex:T ) ] ;
+      sh:property [ sh:path ex:d ;
+        sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:node ex:S ; sh:pattern "x" ] ] .
+    ex:T a sh:NodeShape ; sh:property [ sh:path ex:e ; sh:pattern "x" ] .`);
+  const properties = shapes["S" as ShapeName]?.properties ?? [];
+  assert.deepEqual(
+    properties.map((each) => [each.value.kind, each.untyped]),
+    [
+      ["shape", ["sh:node"]],
+      // The one that is not described is used, so that tsc reports it.
+      ["undescribed", ["sh:node"]],
+      // sh:pattern is on a property of ex:T, whose own doc comment names it.
+      ["union", ["sh:class"]],
+      ["list", ["sh:pattern"]],
+    ],
+  );
+});
+
 test("a nested property with the list-member path makes the value a list", () => {
   const XSD = "http://www.w3.org/2001/XMLSchema#";
   assert.deepEqual(property("steps").value, {

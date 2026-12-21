@@ -103,7 +103,8 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 
 An unsupported `sh:` predicate on a property shape is named in the
 property's doc comment. So is a supported one that was passed over because
-another constraint decided the type, such as `sh:class` beside `sh:node`.
+another constraint decided the type, such as `sh:class` beside `sh:node`, or
+that has a second value.
 
 ## Beyond SHACL Core
 

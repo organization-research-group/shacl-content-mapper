@@ -119,8 +119,10 @@ there.
 One constraint decides a property's type: the first that is present of a
 nested list-member property, `sh:node`, `sh:or`, `sh:xone`, `sh:in`,
 `sh:datatype` and `sh:class`. With both `sh:node` and `sh:class`, `sh:class` is
-not checked. Constraints passed over like this, and `sh:` constraints that are
-not supported, are named in the property's doc comment, so they show on hover.
+not checked. Only one value of the constraint is used: `sh:node ex:A, ex:B`
+gives the type of one shape. What is left out like this, and `sh:` constraints
+that are not supported, are named in the property's doc comment, so they show on
+hover.
 
 ### Names and paths
 

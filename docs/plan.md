@@ -7,11 +7,6 @@ of what is and is not supported.
 
 These come before anything new. One commit each, with tests.
 
-- **Ignored constraints, the rest.** `sh:node ex:A, ex:B` uses one of the two
-  and says nothing about the other, even when it is not described in the file.
-  Constraints passed over inside a member of `sh:or`, or on the members of a
-  list, are not named either. Name them all in the doc comment, and report
-  every `sh:node` that is not described.
 - **Two property shapes on one path.** Splitting constraints over several
   property shapes is ordinary SHACL, but it gives `dc:title` and `dc:title2`.
   A name shared only by property shapes with the same path should stay:

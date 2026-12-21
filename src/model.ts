@@ -115,10 +115,12 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     return { kind: "inline", shape };
   }
 
-  /** A reference to a named node that is the subject of no triple, so the file does not say what shape it is. */
+  /** Whether a named node is the subject of no triple, so the file does not say what shape it is. */
+  const isUndescribed = (node: Term) =>
+    node.termType === "NamedNode" && store.countQuads(node, null, null, null) === 0;
+
   function undescribed(node: Term, source: Range | undefined): ValueType | undefined {
-    if (node.termType !== "NamedNode" || store.countQuads(node, null, null, null) > 0)
-      return undefined;
+    if (!isUndescribed(node)) return undefined;
     return {
       kind: "undescribed",
       iri: node.value,
@@ -188,7 +190,6 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
     const taken = new Set(["$shape", "$node", "toJSON"]);
     const properties = named.map(({ propertyShape, path, name, source }): Property => {
-      const decidedBy = deciding(propertyShape)?.predicate;
       return {
         name: unique(name, taken),
         path,
@@ -197,13 +198,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
           Number(object(propertyShape, SH + "maxCount")?.value ?? Infinity),
         ),
         value: valueType(propertyShape),
-        untyped: [...new Set(store.getPredicates(propertyShape, null, null).map((p) => p.value))]
-          .filter((predicate) => predicate.startsWith(SH) && !UNREPORTED.has(predicate))
-          .map((predicate) => predicate.slice(SH.length))
-          // Of the constraints that could decide the value type, only the one that did is accounted for.
-          .filter((local) => local !== decidedBy)
-          .map((local) => `sh:${local}`)
-          .sort(),
+        untyped: [...new Set(ignored(propertyShape))].map((local) => `sh:${local}`).sort(),
         source,
       };
     });
@@ -237,9 +232,42 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       return nestedPath && JSON.stringify(path(nestedPath)) === JSON.stringify(LIST_MEMBERS);
     });
     if (members) return { predicate: "property", constraint: members } as const;
-    for (const predicate of ["node", "or", "xone", "in", "datatype", "class"] as const) {
+    const shapes = objects(node, SH + "node");
+    // One that is not described comes first, so that it is reported.
+    const shape = shapes.find(isUndescribed) ?? shapes[0];
+    if (shape) return { predicate: "node", constraint: shape } as const;
+    for (const predicate of ["or", "xone", "in", "datatype", "class"] as const) {
       const constraint = object(node, SH + predicate);
       if (constraint) return { predicate, constraint };
+    }
+  }
+
+  /** Local names of the `sh:` constraints that the value type of `node` leaves out, also inside `sh:or` and lists. */
+  function ignored(node: Term): string[] {
+    const decided = deciding(node);
+    const own = store
+      .getPredicates(node, null, null)
+      .map((predicate) => predicate.value)
+      .filter((predicate) => predicate.startsWith(SH) && !UNREPORTED.has(predicate))
+      // Only one value of the deciding predicate is used.
+      .filter(
+        (predicate) => predicate !== SH + decided?.predicate || objects(node, predicate).length > 1,
+      )
+      .map((predicate) => predicate.slice(SH.length));
+    switch (decided?.predicate) {
+      case "property":
+        return [...own, ...ignored(decided.constraint)];
+      case "or":
+      case "xone":
+        // A node shape has properties of its own to say this on.
+        return [
+          ...own,
+          ...list(decided.constraint)
+            .filter((member) => !isNodeShape(member))
+            .flatMap(ignored),
+        ];
+      default:
+        return own;
     }
   }
 

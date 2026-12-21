@@ -92,6 +92,8 @@ x.shapes.ttl
 
 - `turtle.ts`, `shacl.ts`, `emit.ts` and `transform.ts` are the
   compiler, in `src/compile/`. The rest are in `src/`.
+- `runtime.ts` exports what a consumer imports. The code is in
+  `src/runtime/`.
 - `server.ts` is the mapper process `tsc` starts.
 - `loader.ts` and `register.ts` are Node module hooks. A mapper only covers
   type checking, so something else has to provide the value at runtime.

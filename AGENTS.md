@@ -20,7 +20,8 @@ the compiler is beside it in `compile/`.
   virtual TypeScript module with mappings back to the Turtle source.
 - **Execution.** `register.ts` installs `loader.ts`. The loader uses the same model builders.
   The resulting JavaScript module embeds the model and calls `instantiate`
-  from `runtime.ts`. Keep the runtime independent of the Turtle parser and compiler.
+  from `runtime.ts`, which exports by name what `runtime/` holds. Keep the runtime
+  independent of the Turtle parser and compiler.
 
 When a mapping rule changes, trace it from the model through both paths. Test the inferred
 type and the returned value or `ShapeError`. The consumers in `test/acceptance/` exercise

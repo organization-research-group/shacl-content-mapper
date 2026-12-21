@@ -1,8 +1,8 @@
 // Model -> virtual TypeScript module, with span mappings back into the Turtle.
 //
-// runtime.ts reads values according to the same model. Each `switch` here
-// has a counterpart there, and both are exhaustive over the same union, so
-// adding a case to the model breaks the build until both handle it.
+// runtime/mapping.ts reads values according to the same model. Each `switch`
+// here has a counterpart there, and both are exhaustive over the same union,
+// so adding a case to the model breaks the build until both handle it.
 
 import { booleanOf, numberOf } from "../ir.ts";
 import type {

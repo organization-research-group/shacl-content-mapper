@@ -258,9 +258,15 @@ empty list is. With a minimum of one or more the type is
 In a union, the mapper uses `sh:targetClass` to distinguish shapes. It
 takes the member with the closest claim to a value, wherever that member
 is written. A literal of the member's datatype, one of its `sh:in` values
-and a node of its target class come first. Then come a list, an IRI, a
-shape with no target class and a `Term`, in that order. Of two members
-with as close a claim, the first is taken.
+and a node whose `rdf:type` is its target class come first. Next is a node
+whose type is a subclass of the target class, by `rdfs:subClassOf` in the
+data. Then come a list, a kind of term, a shape with no target class and a
+`Term`, in that order. Of two members with as close a claim, the first is
+taken: a node with the types of both, or one whose type is below both, gets
+the shape written first. How far below is not compared.
+
+`all()` and `safeAll()` find their targets the same way, so they include the
+instances of subclasses, each node once.
 
 The choice is final. A node of a book's class that does not fit `BookShape`
 fails, even if a later member would take any term.

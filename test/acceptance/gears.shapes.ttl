@@ -1,0 +1,22 @@
+@prefix : <http://example.org/shapes#> .
+@prefix ex: <http://example.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# The data says that a gear is a part: ex:Gear rdfs:subClassOf ex:Part.
+:PartShape
+    a sh:NodeShape ;
+    sh:targetClass ex:Part ;
+    sh:property [ sh:path ex:label ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] .
+
+:GearShape
+    a sh:NodeShape ;
+    sh:targetClass ex:Gear ;
+    sh:property [ sh:path ex:label ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path ex:teeth ; sh:datatype xsd:integer ; sh:minCount 1 ; sh:maxCount 1 ] .
+
+:BoxShape
+    a sh:NodeShape ;
+    sh:targetClass ex:Box ;
+    # The more general shape is written first, and a gear is still a GearShape.
+    sh:property [ sh:path ex:holds ; sh:or ( :PartShape :GearShape ) ] .

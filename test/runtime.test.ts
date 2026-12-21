@@ -402,20 +402,23 @@ test("in a dense graph each node is read once, and at most twice when one of the
     data(`ex:w0 a ex:Widget ; ex:label "W" ; ex:status "final" ; ex:part ex:w0 .`),
   );
   WidgetShape.all(alone.dataset);
-  // One query finds the targets. The rest read the widget.
-  const each = alone.queries() - 1;
+  const none = counted(data(""));
+  WidgetShape.all(none.dataset);
+  // Finding the targets costs the same whatever there is to find. The rest read the widget.
+  const finding = none.queries();
+  const each = alone.queries() - finding;
 
   const whole = counted(dense(""));
   const mapped = WidgetShape.safeAll(whole.dataset);
   assert.equal(mapped.values.length, size);
   assert.equal((mapped.values[0] as any).part.length, size);
-  assert.equal(whole.queries() - 1, size * each);
+  assert.equal(whole.queries() - finding, size * each);
 
   const broken = counted(dense(` ex:w${size - 1} ex:weight "heavy" .`));
   const failed = WidgetShape.safeAll(broken.dataset);
   assert.equal(failed.values.length, 0);
   assert.equal(failed.errors.length, size);
-  assert.ok(broken.queries() - 1 <= 2 * size * each, `${broken.queries()} queries`);
+  assert.ok(broken.queries() - finding <= 2 * size * each, `${broken.queries()} queries`);
 });
 
 test("properties are the object's own, so a copy has them", () => {
@@ -706,6 +709,57 @@ test("a union takes the member with the closest claim to a value, wherever it is
     [broken.errors[0].shape, broken.errors[0].path],
     ["Book", ["termLast", "title"]],
   );
+});
+
+test("an instance of a subclass is a target, and in a union the shape of its own class comes first", () => {
+  const gears = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+    ex:Part a sh:NodeShape ; sh:targetClass ex:PartClass .
+    ex:Gear a sh:NodeShape ; sh:targetClass ex:GearClass .
+    ex:Box a sh:NodeShape ;
+      sh:property [ sh:path ex:holds ; sh:or ( ex:Part ex:Gear ) ; sh:maxCount 1 ] ;
+      sh:property [ sh:path ex:keeps ; sh:xone ( ex:Gear ex:Part ) ; sh:maxCount 1 ] .`);
+  assert.ok(gears.ok);
+  const { Part, Gear, Box } = instantiate(buildModel(gears.turtle));
+  assert.ok(Part && Gear && Box);
+  const classes = `
+    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+    ex:GearClass rdfs:subClassOf ex:PartClass . ex:SprocketClass rdfs:subClassOf ex:GearClass .
+    # A class above itself, and two above each other.
+    ex:PartClass rdfs:subClassOf ex:PartClass .
+    ex:Loop rdfs:subClassOf ex:Pool . ex:Pool rdfs:subClassOf ex:Loop .
+    ex:part a ex:PartClass . ex:gear a ex:GearClass . ex:sprocket a ex:SprocketClass .
+    ex:both a ex:GearClass, ex:PartClass . ex:loop a ex:Loop . ex:other a ex:Other .`;
+  const store = new Store(new Parser().parse(`@prefix ex: <${EX}> . ${classes}`));
+  const names = (nodes: any[]) => nodes.map((each) => each.$node.value.slice(EX.length)).sort();
+
+  // Each once, though ex:both is found by two classes.
+  assert.deepEqual(names(Part.all(store)), ["both", "gear", "part", "sprocket"]);
+  assert.deepEqual(names(Gear.all(store)), ["both", "gear", "sprocket"]);
+
+  const chosen = (node: string) => {
+    const box = Box.from(
+      new Store([
+        ...store,
+        ...new Parser().parse(
+          `<${EX}b> <${EX}holds> <${EX}${node}> ; <${EX}keeps> <${EX}${node}> .`,
+        ),
+      ]),
+      `${EX}b`,
+    ) as any;
+    return [box.holds.$shape, box.keeps.$shape];
+  };
+  // Its own class counts for more than a class above it, in either order.
+  assert.deepEqual(chosen("gear"), ["Gear", "Gear"]);
+  assert.deepEqual(chosen("part"), ["Part", "Part"]);
+  // With as close a claim on both sides, the member written first is taken.
+  assert.deepEqual(chosen("both"), ["Part", "Gear"]);
+  assert.deepEqual(chosen("sprocket"), ["Part", "Gear"]);
+  for (const node of ["other", "loop"])
+    assert.throws(
+      () => chosen(node),
+      /Box\.holds of <.*b>: <.*> is not a node for Part \(an instance of <.*PartClass>\), or a node for Gear/,
+    );
 });
 
 test("sh:nodeKind alone gives the term: an IRI as a string, a blank node or literal as it is", () => {

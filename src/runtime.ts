@@ -141,7 +141,14 @@ const pathText = (path: readonly PathSegment[]) =>
 const IDENTIFIER = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 
 const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-const RDF_TYPE = RDF + "type";
+const RDFS = "http://www.w3.org/2000/01/rdf-schema#";
+const TYPE: Path = { kind: "predicate", iri: RDF + "type" };
+const SUBCLASS_OF: Path = { kind: "predicate", iri: RDFS + "subClassOf" };
+/** From a node to the classes it is an instance of, as SHACL has it: its types and every class above them. */
+const CLASSES: Path = {
+  kind: "sequence",
+  paths: [TYPE, { kind: "zeroOrMore", path: SUBCLASS_OF }],
+};
 const FIRST: Path = { kind: "predicate", iri: RDF + "first" };
 const REST: Path = { kind: "predicate", iri: RDF + "rest" };
 
@@ -191,12 +198,9 @@ function orThrow<T>(result: Result<T>): T {
   throw result.errors[0];
 }
 
-/** The nodes whose `rdf:type` is one of the shape's target classes, once each. */
+/** The instances of the shape's target classes, subclasses included, once each. */
 function targets(shape: ShapeModel, dataset: DatasetCore): Term[] {
-  const instances = shape.targetClasses.flatMap((cls) => [
-    ...dataset.match(null, namedNode(RDF_TYPE), namedNode(cls)),
-  ]);
-  return distinct(instances.map((quad) => quad.subject));
+  return follow(dataset, CLASSES, shape.targetClasses.map(namedNode), true);
 }
 
 /** Values by the shape and node they belong to. */
@@ -635,11 +639,12 @@ const isNil = (term: Term) => term.termType === "NamedNode" && term.value === RD
 
 /**
  * The ways a union member can claim a term, from the closest. A literal of the
- * member's datatype, one of its enumerated values or a node of its target class
- * is exact. The rest say less each: that the term is a list, a kind of term, a
- * node, or nothing at all.
+ * member's datatype, one of its enumerated values or a node whose type is its
+ * target class is exact. A node whose type is a subclass of the target class
+ * is inherited. The rest say less each: that the term is a list, a kind of
+ * term, a node, or nothing at all.
  */
-const FITS = ["exact", "list", "kind", "node", "anything"] as const;
+const FITS = ["exact", "inherited", "list", "kind", "node", "anything"] as const;
 type Fit = (typeof FITS)[number];
 
 function targetFit(
@@ -649,10 +654,11 @@ function targetFit(
 ): Fit | undefined {
   if (!isNode(term)) return undefined;
   if (targetClasses.length === 0) return "node";
-  const typed = targetClasses.some(
-    (cls) => dataset.match(term, namedNode(RDF_TYPE), namedNode(cls)).size > 0,
-  );
-  return typed ? "exact" : undefined;
+  const targeted = (classes: Term[]) => classes.some((cls) => targetClasses.includes(cls.value));
+  const types = follow(dataset, TYPE, [term], false);
+  if (targeted(types)) return "exact";
+  const above = follow(dataset, { kind: "oneOrMore", path: SUBCLASS_OF }, types, false);
+  return targeted(above) ? "inherited" : undefined;
 }
 
 const isOfKind = (term: Term, kinds: readonly NodeKind[]) =>
@@ -694,7 +700,7 @@ function describeTerm(term: Term): string {
 
 function describeTargets({ targetClasses }: ShapeModel): string {
   return targetClasses.length > 0
-    ? ` (rdf:type ${targetClasses.map((cls) => `<${cls}>`).join(" or ")})`
+    ? ` (an instance of ${targetClasses.map((cls) => `<${cls}>`).join(" or ")})`
     : "";
 }
 

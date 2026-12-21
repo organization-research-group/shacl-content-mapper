@@ -104,6 +104,29 @@ test("sh:class with no one shape is an IRI or a blank node, unless a node kind s
     assert.ok(text.includes(line), `missing: ${line}\n\n${text}`);
 });
 
+test("a node kind or datatype that is not known is not taken for one that is", () => {
+  const { text } =
+    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:S a sh:NodeShape ;
+      # Names that every JavaScript object answers to.
+      sh:property [ sh:path ex:a ; sh:nodeKind sh:constructor ] ;
+      sh:property [ sh:path ex:b ; sh:nodeKind sh:toString ; sh:node ex:S ] ;
+      sh:property [ sh:path ex:c ; sh:datatype <constructor> ] ;
+      sh:property [ sh:path ex:d ; sh:datatype <__proto__> ] ;
+      # The right local name in another namespace.
+      sh:property [ sh:path ex:e ; sh:nodeKind <http://www.w3.org/ns/shacX#IRI> ] ;
+      sh:property [ sh:path ex:f ; sh:nodeKind ex:Literal ] .`);
+  for (const line of [
+    "/** <http://example.org/a>. Not expressed in this type: sh:nodeKind */\n  readonly a: readonly $rt.Term[];",
+    "/** <http://example.org/b>. Not expressed in this type: sh:nodeKind */\n  readonly b: readonly S[];",
+    "readonly c: readonly $rt.Literal[];",
+    "readonly d: readonly $rt.Literal[];",
+    "readonly e: readonly $rt.Term[];",
+    "readonly f: readonly $rt.Term[];",
+  ])
+    assert.ok(text.includes(line), `missing: ${line}\n\n${text}`);
+});
+
 test("a list whose members have a minimum is a tuple with a first member", () => {
   const members = "sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )";
   const { text } =

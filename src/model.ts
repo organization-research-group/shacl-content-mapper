@@ -32,34 +32,38 @@ const LIST_MEMBERS: Path = {
   ],
 };
 
-const REPRESENTATIONS: Record<string, Representation> = {
-  [RDF + "langString"]: "langString",
-  [XSD + "string"]: "string",
-  [XSD + "anyURI"]: "string",
-  [XSD + "boolean"]: "boolean",
-  [XSD + "dateTime"]: "dateTime",
-  [XSD + "dateTimeStamp"]: "dateTimeStamp",
-  [XSD + "decimal"]: "decimal",
-  [XSD + "double"]: "double",
-  [XSD + "float"]: "double",
-  ...Object.fromEntries(
-    ["integer", "int", "long", "short", "nonNegativeInteger", "positiveInteger"].map((type) => [
-      XSD + type,
-      "integer",
-    ]),
-  ),
-};
-const representation = (datatype: string): Representation => REPRESENTATIONS[datatype] ?? "term";
+// Looked up by IRIs from the file, so these are maps: an object would answer to `constructor`.
+const REPRESENTATIONS = new Map<string, Representation>(
+  Object.entries({
+    [RDF + "langString"]: "langString",
+    [XSD + "string"]: "string",
+    [XSD + "anyURI"]: "string",
+    [XSD + "boolean"]: "boolean",
+    [XSD + "dateTime"]: "dateTime",
+    [XSD + "dateTimeStamp"]: "dateTimeStamp",
+    [XSD + "decimal"]: "decimal",
+    [XSD + "double"]: "double",
+    [XSD + "float"]: "double",
+    ...Object.fromEntries(
+      ["integer", "int", "long", "short", "nonNegativeInteger", "positiveInteger"].map((type) => [
+        XSD + type,
+        "integer",
+      ]),
+    ),
+  } satisfies Record<string, Representation>),
+);
+const representation = (datatype: string): Representation =>
+  REPRESENTATIONS.get(datatype) ?? "term";
 
 /** The values of `sh:nodeKind`. */
-const NODE_KINDS: Record<string, NodeKind[]> = {
-  IRI: ["NamedNode"],
-  BlankNode: ["BlankNode"],
-  Literal: ["Literal"],
-  BlankNodeOrIRI: ["NamedNode", "BlankNode"],
-  IRIOrLiteral: ["NamedNode", "Literal"],
-  BlankNodeOrLiteral: ["BlankNode", "Literal"],
-};
+const NODE_KINDS = new Map<string, NodeKind[]>([
+  [SH + "IRI", ["NamedNode"]],
+  [SH + "BlankNode", ["BlankNode"]],
+  [SH + "Literal", ["Literal"]],
+  [SH + "BlankNodeOrIRI", ["NamedNode", "BlankNode"]],
+  [SH + "IRIOrLiteral", ["NamedNode", "Literal"]],
+  [SH + "BlankNodeOrLiteral", ["BlankNode", "Literal"]],
+]);
 
 /** Predicates that constrain nothing. */
 const INERT = [
@@ -285,7 +289,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   function constraints(node: Term, read: readonly string[]): Described {
     const decided = deciding(node);
-    const nodeKinds = NODE_KINDS[object(node, SH + "nodeKind")?.value.slice(SH.length) ?? ""];
+    const nodeKinds = NODE_KINDS.get(object(node, SH + "nodeKind")?.value ?? "");
     // A node kind that SHACL does not define is not checked.
     const used = new Set(
       [...INERT, ...read, ...(nodeKinds ? ["nodeKind"] : [])].map((local) => SH + local),

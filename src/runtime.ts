@@ -48,51 +48,58 @@ const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDF_TYPE = RDF + "type";
 const FIRST: Path = { kind: "predicate", iri: RDF + "first" };
 const REST: Path = { kind: "predicate", iri: RDF + "rest" };
-const DATASET = Symbol("dataset");
 
-/** What a shape object is underneath its generated interface. */
-interface Wrapped {
-  readonly $shape: string | null;
-  readonly $node: Term;
-  readonly [DATASET]: DatasetCore;
-}
+/** Makes the value for a node that a shape describes. */
+type Make = (shape: ShapeModel, name: string | null, dataset: DatasetCore, node: Term) => unknown;
 
 /** Model -> shape objects, keyed by exported name. */
 export function instantiate(model: Model): Record<string, Shape<unknown>> {
-  const prototypes = new Map<ShapeModel, object>();
+  /** An object with a getter for each property of the shape. */
+  function wrap(shape: ShapeModel, name: string | null, dataset: DatasetCore, node: Term): object {
+    const getters = shape.properties.map((property) => [
+      property.name,
+      { enumerable: true, get: () => read(property, name, dataset, node, wrap) },
+    ]);
+    return Object.defineProperties(
+      {},
+      {
+        $shape: { value: name, enumerable: true },
+        $node: { value: node, enumerable: true },
+        // Not enumerable, so a copy of the object does not carry it.
+        toJSON: { value: () => plain([])(shape, name, dataset, node) },
+        ...Object.fromEntries(getters),
+      },
+    );
+  }
 
-  function wrap(shape: ShapeModel, name: string | null, dataset: DatasetCore, node: Term): Wrapped {
-    let prototype = prototypes.get(shape);
-    if (!prototype) {
-      prototype = {};
-      for (const property of shape.properties)
-        Object.defineProperty(prototype, property.name, {
-          enumerable: true,
-          get(this: Wrapped) {
-            return read(
-              property,
-              this[DATASET],
-              this.$node,
-              `${name ?? "(anonymous shape)"}.${property.name}`,
-            );
-          },
-        });
-      prototypes.set(shape, prototype);
-    }
-    return Object.create(prototype, {
-      $shape: { value: name, enumerable: true },
-      $node: { value: node, enumerable: true },
-      [DATASET]: { value: dataset },
-    });
+  /**
+   * Makes what `toJSON` returns: an object holding the value of every
+   * property. Each read makes new objects, so JSON.stringify cannot see a
+   * cycle in the data. A node that is already being written further up
+   * therefore gets only `$shape` and `$node`.
+   */
+  function plain(above: readonly { shape: ShapeModel; node: Term }[]): Make {
+    return (shape, name, dataset, node) => {
+      const written = { $shape: name, $node: node };
+      if (above.some((each) => each.shape === shape && each.node.equals(node))) return written;
+      const nested = plain([...above, { shape, node }]);
+      const values = shape.properties.map((property) => [
+        property.name,
+        read(property, name, dataset, node, nested),
+      ]);
+      return { ...written, ...Object.fromEntries(values) };
+    };
   }
 
   function read(
-    { path, cardinality, value }: Property,
+    property: Property,
+    shape: string | null,
     dataset: DatasetCore,
     node: Term,
-    property: string,
+    make: Make,
   ): unknown {
-    const where = `${property} of <${node.value}>`;
+    const { path, cardinality, value } = property;
+    const where = `${shape ?? "(anonymous shape)"}.${property.name} of <${node.value}>`;
     const terms = follow(dataset, path, [node], false);
     const expect = (min: number, max: number) => {
       if (terms.length < min || terms.length > max)
@@ -100,7 +107,7 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
           `${where}: expected ${describeCount(min, max)}, found ${terms.length}`,
         );
     };
-    const values = () => terms.map((term) => convert(term, value, dataset, where));
+    const values = () => terms.map((term) => convert(term, value, dataset, where, make));
     switch (cardinality.kind) {
       case "one":
         expect(1, 1);
@@ -114,7 +121,13 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
     }
   }
 
-  function convert(term: Term, type: ValueType, dataset: DatasetCore, where: string): unknown {
+  function convert(
+    term: Term,
+    type: ValueType,
+    dataset: DatasetCore,
+    where: string,
+    make: Make,
+  ): unknown {
     const mismatch = () =>
       new ShapeError(`${where}: ${describeTerm(term)} is not ${expected(type)}`);
     switch (type.kind) {
@@ -136,10 +149,10 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
       }
       case "shape":
         if (!isNode(term)) throw mismatch();
-        return wrap(shapeNamed(model, type.name), type.name, dataset, term);
+        return make(shapeNamed(model, type.name), type.name, dataset, term);
       case "inline":
         if (!isNode(term)) throw mismatch();
-        return wrap(type.shape, null, dataset, term);
+        return make(type.shape, null, dataset, term);
       case "list": {
         const members: unknown[] = [];
         const cells = new Set<string>();
@@ -154,7 +167,7 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
           )
             throw new ShapeError(`${where}: ${describeTerm(term)} is not a well-formed RDF list`);
           cells.add(termKey(cell));
-          members.push(convert(first, type.member, dataset, where));
+          members.push(convert(first, type.member, dataset, where, make));
           cell = rest;
         }
         return members;
@@ -162,7 +175,7 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
       case "union": {
         const member = type.members.find((candidate) => accepts(term, candidate, dataset));
         if (!member) throw mismatch();
-        return convert(term, member, dataset, where);
+        return convert(term, member, dataset, where, make);
       }
     }
   }

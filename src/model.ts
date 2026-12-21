@@ -166,7 +166,7 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
 
     // Two properties with the same sh:name both fall back to the local name
     // of their path where there is one, so the result does not depend on order.
-    const taken = new Set(["$shape", "$node"]);
+    const taken = new Set(["$shape", "$node", "toJSON"]);
     const properties = candidates.map(({ propertyShape, path, name, source }): Property => {
       const shared = candidates.filter((other) => other.name === name).length > 1;
       const value = valueType(propertyShape);

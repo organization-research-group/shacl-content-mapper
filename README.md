@@ -95,6 +95,12 @@ A named node shape becomes an interface and a value of the same name, with
 inline. Every object has `$node` (the RDF/JS term) and `$shape` (the shape's
 name, or `null`), which narrows unions.
 
+Properties are getters on the object itself. Copying an object with `{ ...book }`
+or passing it to `JSON.stringify` reads all of them, and throws if one breaks
+the shape. JSON holds nested shapes in full. A node that is already being
+written further up has only `$shape` and `$node`, so data with a cycle ends
+there.
+
 Other `sh:` constraints on a property are listed in its doc comment, so they
 show on hover.
 

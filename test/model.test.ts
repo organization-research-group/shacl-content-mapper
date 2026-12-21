@@ -101,6 +101,16 @@ test("names come from sh:name, and from the path when sh:name collides", () => {
   );
 });
 
+test("a property cannot be named toJSON, which the runtime defines", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:S a sh:NodeShape ; sh:property [ sh:path ex:toJSON ] .`);
+  assert.deepEqual(
+    shapes["S" as ShapeName]?.properties.map((p) => p.name),
+    ["toJSON2"],
+  );
+});
+
 test("what the type cannot express is recorded, not dropped silently", () => {
   assert.deepEqual(property("label").untyped, ["sh:pattern"]);
   assert.deepEqual(widget.skipped, [

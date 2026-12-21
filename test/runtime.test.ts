@@ -73,6 +73,43 @@ test("reading a property that violates the shape throws", () => {
   assert.equal(reading("none", "status")(), "final");
 });
 
+test("properties are the object's own, so a copy has them", () => {
+  const store = data(`
+    ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" .
+    ex:none a ex:Widget ; ex:status "final" .`);
+  const w = widget(store, "w");
+  assert.deepEqual(Object.keys(w).slice(0, 4), ["$shape", "$node", "label", "weight"]);
+  const copy = { ...w };
+  assert.equal(copy.label, "Gear");
+  assert.equal(copy.toJSON, undefined);
+  // Copying reads every property.
+  assert.throws(
+    () => ({ ...widget(store, "none") }),
+    /WidgetShape\.label .* expected exactly 1 value\(s\), found 0/,
+  );
+});
+
+test("JSON holds nested shapes in full, and stops where the data loops", () => {
+  const store = data(`
+    ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" ; ex:part ex:w2 ; ex:origin [ ex:country "NL" ] .
+    ex:w2 a ex:Widget ; ex:label "Tooth" ; ex:status "draft" .
+    ex:none a ex:Widget ; ex:status "final" .`);
+  const json = JSON.parse(JSON.stringify(widget(store, "w")));
+  const node = { termType: "NamedNode", value: `${EX}w` };
+  assert.partialDeepStrictEqual(json, {
+    $shape: "WidgetShape",
+    $node: node,
+    label: "Gear",
+    tag: [],
+    partOf: [],
+  });
+  assert.deepEqual(json.origin.country, "NL");
+  assert.equal(json.part[0].label, "Tooth");
+  // w2 is part of w, which is being written further up.
+  assert.deepEqual(json.part[0].partOf, [{ $shape: "WidgetShape", $node: node }]);
+  assert.throws(() => JSON.stringify(widget(store, "none")), ShapeError);
+});
+
 test("union members that are shapes are told apart by target class", () => {
   const unionParsed = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .

@@ -7,13 +7,6 @@ of what is and is not supported.
 
 These come before anything new. One commit each, with tests.
 
-- **Own properties.** Accessors are on the prototype, so `{ ...book }.title`
-  has a type but is `undefined`. Define the getters on each object. Copying
-  an object then reads every property, and throws if one breaks the shape.
-  Add a `toJSON` in the same commit: each read makes a new object, so
-  `JSON.stringify` would otherwise recurse on cyclic data until the stack
-  overflows. It writes nested shapes in full, and only `$shape` and `$node`
-  for a node that is already being written further up.
 - **Colliding names.** When `dc:title` and `schema:title` are in one shape,
   the first written becomes `title` and the other `title2`, so reordering the
   Turtle swaps them. Name each by its predicate as written in `sh:path`

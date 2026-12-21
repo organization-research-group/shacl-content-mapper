@@ -108,6 +108,8 @@ test("a count has one value, and two are refused whichever is written first", ()
     assert.deepEqual(refusal(`${count} 1, 2`), [message, "2"]);
     assert.deepEqual(refusal(`${count} 2, 1`), [message, "1"]);
     assert.deepEqual(refusal(`${count} 1, 01`), [message, "01"]);
+    // A value written again is the same triple, and is where it was first written.
+    assert.deepEqual(refusal(`${count} 1, 2, 1`), [message, "2"]);
   }
   // The second value is pointed at where it is in another statement.
   assert.deepEqual(refusal(`sh:maxCount 1 .\nex:P sh:maxCount 2, 3`), [

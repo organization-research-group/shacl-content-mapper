@@ -117,6 +117,23 @@ ex:s ex:one ("apple") ;
   );
 });
 
+test("a triple written more than once is located where it is first written", () => {
+  const text = `@prefix ex: <${EX}> .\nex:s ex:p ex:o , "x" , <${EX}o> , 'x' .\nex:s ex:p ex:o .\n`;
+  const turtle = parse(text);
+  const s = namedNode(`${EX}s`);
+  const ranges = turtle.store
+    .getObjects(s, namedNode(`${EX}p`), null)
+    .map((object) => turtle.objectRange(s, `${EX}p`, object));
+  assert.deepEqual(
+    ranges.map((range) => range && text.slice(range.start, range.end)),
+    ["ex:o", `"x"`],
+  );
+  assert.deepEqual(
+    ranges.map((range) => range?.start),
+    [text.indexOf("ex:o"), text.indexOf(`"x"`)],
+  );
+});
+
 test("a literal written over several lines is located from its first quote to its last", () => {
   for (const eol of ["\n", "\r\n", "\r"]) {
     const long = `"""one${eol}two${eol}${eol}  three"""`;

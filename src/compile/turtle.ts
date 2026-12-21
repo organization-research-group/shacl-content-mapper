@@ -134,7 +134,9 @@ export function parseTurtle(content: string): ParseResult {
         const token = waitingTerm ?? currentTerm;
         if (waitingTerm) waitingTerm = undefined;
         else currentTerm = undefined;
-        if (token) objectRanges.set(tripleKey(subject, predicate.value, object), rangeOf(token));
+        // A triple written again is still where it was first written.
+        const triple = tripleKey(subject, predicate.value, object);
+        if (token && !objectRanges.has(triple)) objectRanges.set(triple, rangeOf(token));
       }
       return DataFactory.quad(subject, predicate, object, graph);
     },

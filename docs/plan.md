@@ -3,6 +3,30 @@
 What to do next, in rough order. [coverage.md](coverage.md) has the full list
 of what is and is not supported.
 
+## Fixes
+
+These come before anything new. One commit each, with tests.
+
+- **Ignored constraints, the rest.** `sh:node ex:A, ex:B` uses one of the two
+  and says nothing about the other, even when it is not described in the file.
+  Constraints passed over inside a member of `sh:or`, or on the members of a
+  list, are not named either. Name them all in the doc comment, and report
+  every `sh:node` that is not described.
+- **Two property shapes on one path.** Splitting constraints over several
+  property shapes is ordinary SHACL, but it gives `dc:title` and `dc:title2`.
+  A name shared only by property shapes with the same path should stay:
+  `title` and `title2`.
+- **Size of the JSON.** `toJSON` stops at a node that is already being written
+  further up, so shared nodes are written once for every route to them. Five
+  people who wrote five books together come to 4 MB. Stop at a shape that is
+  already being written instead: a book's authors are in full, and their
+  books are only `$shape` and `$node`. A blank node is still written in full,
+  since a reference to one says nothing. The cost is that a widget's parts,
+  being widgets, are references too.
+- **`INF` in `sh:in`.** `sh:in ( "INF"^^xsd:double )` gives the type `NaN`,
+  which does not exist. Use `number`.
+- **README.** Shorten the Shapes section.
+
 ## Small steps
 
 Each of these builds on code that already exists and fits in one commit.

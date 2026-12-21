@@ -21,7 +21,8 @@ the compiler is beside it in `compile/`.
 - **Execution.** `register.ts` installs `loader.ts`. The loader uses the same model builders.
   The resulting JavaScript module embeds the model and calls `instantiate`
   from `runtime.ts`, which exports by name what `runtime/` holds. Keep the runtime
-  independent of the Turtle parser and compiler.
+  independent of the Turtle parser and compiler. The lint rules in `eslint.config.js`
+  hold it to that.
 
 When a mapping rule changes, trace it from the model through both paths. Test the inferred
 type and the returned value or `ShapeError`. The consumers in `test/acceptance/` exercise

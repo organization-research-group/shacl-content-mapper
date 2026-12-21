@@ -132,10 +132,16 @@ test("properties with the same local name are named by the predicate as written"
     names(`[ sh:path dc:title ] , [ sh:path schema:title ] , [ sh:path ex:dcTitle ]`),
     [dc, schema, ["dcTitle", "http://example.org/dcTitle"]],
   );
-  // Only the same path twice is left to a number.
-  assert.deepEqual(names(`[ sh:path dc:title ] , [ sh:path dc:title ]`), [
+  // The same path twice is left to a number, and only another path makes the name give way.
+  const twice = `[ sh:path dc:title ] , [ sh:path dc:title ]`;
+  assert.deepEqual(names(twice), [
+    ["title", dc[1]],
+    ["title2", dc[1]],
+  ]);
+  assert.deepEqual(names(`${twice} , [ sh:path schema:title ]`), [
     dc,
     ["dc:title2", dc[1]],
+    schema,
   ]);
 });
 

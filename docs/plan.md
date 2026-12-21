@@ -7,10 +7,6 @@ of what is and is not supported.
 
 These come before anything new. One commit each, with tests.
 
-- **Two property shapes on one path.** Splitting constraints over several
-  property shapes is ordinary SHACL, but it gives `dc:title` and `dc:title2`.
-  A name shared only by property shapes with the same path should stay:
-  `title` and `title2`.
 - **Size of the JSON.** `toJSON` stops at a node that is already being written
   further up, so shared nodes are written once for every route to them. Five
   people who wrote five books together come to 4 MB. Stop at a shape that is

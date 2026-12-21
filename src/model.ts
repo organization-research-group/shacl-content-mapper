@@ -173,15 +173,14 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
         return [];
       });
 
-    // A name that two properties share gives way for both: to the local name
-    // of the path, and if that is shared as well, to the predicate as the
-    // Turtle writes it. The order of the property shapes then only decides
-    // between those still alike, such as two with the same path, which get a
-    // number.
+    // A name that two paths share gives way for both: to the local name of the
+    // path, and if that is shared as well, to the predicate as the Turtle
+    // writes it. Property shapes with the same path keep the name and get a
+    // number, since they read the same values whatever their order.
     const named = [0, 1].reduce(
       (all, round) =>
         all.map((each) =>
-          all.filter((other) => other.name === each.name).length > 1
+          all.some((other) => other.name === each.name && !samePath(other.path, each.path))
             ? { ...each, name: each.fallbacks[round] ?? each.name }
             : each,
         ),
@@ -229,7 +228,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     // Paths yield sets, so a list is recognised by its shape and read in order.
     const members = objects(node, SH + "property").find((nested) => {
       const nestedPath = object(nested, SH + "path");
-      return nestedPath && JSON.stringify(path(nestedPath)) === JSON.stringify(LIST_MEMBERS);
+      return nestedPath && samePath(path(nestedPath), LIST_MEMBERS);
     });
     if (members) return { predicate: "property", constraint: members } as const;
     const shapes = objects(node, SH + "node");
@@ -374,6 +373,7 @@ function cardinality(min: number, max: number): Cardinality {
   return { kind: "many", min, max: Number.isFinite(max) ? max : null };
 }
 
+const samePath = (a: Path | undefined, b: Path) => JSON.stringify(a) === JSON.stringify(b);
 const localName = (iri: string) =>
   iri.slice(Math.max(iri.lastIndexOf("#"), iri.lastIndexOf("/"), iri.lastIndexOf(":")) + 1);
 const words = (text: string) => text.match(/[\p{L}\p{N}]+/gu) ?? [];

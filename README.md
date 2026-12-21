@@ -141,12 +141,13 @@ sh:property [
 
 That gives `meeting.date: Date`. A path yields each node it reaches once.
 
-Two properties of a shape that would get the same name both take the local
-name of their path. If those are the same too, as with `dc:title` and
+Two paths in a shape that would get the same name both take the local
+name of the path. If those are the same too, as with `dc:title` and
 `schema:title`, each is named by its predicate as the Turtle writes it:
 `book["dc:title"]` and `book["schema:title"]`, with no `book.title`. Renaming
 the prefix renames the property. A predicate written as `<...>` is named by
-the IRI. Only property shapes with the same path are told apart by a number.
+the IRI. Property shapes with the same path are told apart by a number:
+`title` and `title2`.
 
 ### Lists
 

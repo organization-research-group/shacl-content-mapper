@@ -73,6 +73,10 @@ test("a request that is refused or fails has the error code for its reason, and 
     ["transform", [shapes], /params/],
     ["initialize", {}, /positionEncodings/],
     ["initialize", { positionEncodings: "utf-16" }, /positionEncodings/],
+    // Offsets in an encoding the host did not offer would be read as another.
+    ["initialize", { positionEncodings: [] }, /positionEncodings/],
+    ["initialize", { positionEncodings: ["utf-32"] }, /positionEncodings/],
+    ["initialize", { positionEncodings: [16, null, "UTF-16"] }, /positionEncodings/],
     ["initialize", undefined, /params/],
   ] as const) {
     const refused = await request(method, params);

@@ -3,7 +3,6 @@
 // The host sends requests and the mapper answers them; nothing else flows.
 
 import type {
-  InitializeParams,
   InitializeResult,
   OpenProjectResult,
   PositionEncoding,
@@ -45,14 +44,19 @@ function fields(method: string, params: unknown): Record<string, unknown> {
 
 // The params are whatever the host sent. Each method checks the fields it reads, and no others.
 
-function initializeParams(params: unknown): Pick<InitializeParams, "positionEncodings"> {
+/**
+ * The encoding to give positions in, of those that `initialize` offers.
+ * With none that this mapper knows there is no answer: positions in an
+ * encoding the host did not offer would be read as another.
+ */
+function offeredEncoding(params: unknown): PositionEncoding {
   const { positionEncodings } = fields("initialize", params);
   if (!Array.isArray(positionEncodings))
     throw invalid("positionEncodings of initialize is not an array");
-  // An encoding this mapper does not know is one it will not choose.
-  return {
-    positionEncodings: positionEncodings.filter((each) => each === "utf-8" || each === "utf-16"),
-  };
+  // JavaScript strings are UTF-16, so prefer it and convert otherwise.
+  for (const known of ["utf-16", "utf-8"] as const)
+    if (positionEncodings.includes(known)) return known;
+  throw invalid("positionEncodings of initialize has neither utf-8 nor utf-16");
 }
 
 function transformParams(params: unknown): Pick<TransformParams, "fileName" | "content"> {
@@ -67,8 +71,7 @@ let encoding: PositionEncoding = "utf-16";
 function handle({ method, params }: Request): unknown {
   switch (method) {
     case "initialize":
-      // JavaScript strings are UTF-16, so prefer it and convert otherwise.
-      encoding = initializeParams(params).positionEncodings.includes("utf-16") ? "utf-16" : "utf-8";
+      encoding = offeredEncoding(params);
       return { positionEncoding: encoding, diagnosticSource: "shacl" } satisfies InitializeResult;
     case "openProject":
       // Mapper options from tsconfig.json arrive here. None are defined yet.

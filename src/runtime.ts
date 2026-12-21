@@ -22,11 +22,7 @@ import type { Fail, Failed, MappingResult, PathSegment, Result } from "./runtime
 import { literalValue } from "./runtime/literals.ts";
 import {
   CLASSES,
-  FIRST,
-  SUBCLASS_OF,
-  TYPE,
   follow,
-  isNil,
   isNode,
   isOfKind,
   listMembers,
@@ -34,6 +30,7 @@ import {
   sameTerm,
   termKey,
 } from "./runtime/paths.ts";
+import { choose } from "./runtime/unions.ts";
 
 export type { BlankNode, Literal, Model, Term };
 export { ShapeError } from "./runtime/errors.ts";
@@ -315,55 +312,6 @@ class Mapping {
   }
 }
 
-/** The union member with the closest claim to a term, and of several as close, the first. */
-function choose(
-  model: Model,
-  dataset: DatasetCore,
-  term: Term,
-  members: readonly ValueType[],
-): { member: ValueType; fit: Fit } | undefined {
-  let chosen: { member: ValueType; fit: Fit } | undefined;
-  for (const member of members) {
-    const claim = fit(model, dataset, term, member);
-    if (claim && (!chosen || FITS.indexOf(claim) < FITS.indexOf(chosen.fit)))
-      chosen = { member, fit: claim };
-  }
-  return chosen;
-}
-
-/**
- * How a union member claims a term, if it does, judged without reading the
- * term's properties. Shapes are told apart by target class, the only cheap
- * signal. A shape without one claims any node.
- */
-function fit(model: Model, dataset: DatasetCore, term: Term, type: ValueType): Fit | undefined {
-  const when = (claims: boolean, fit: Fit) => (claims ? fit : undefined);
-  switch (type.kind) {
-    case "literal":
-      return when(term.termType === "Literal" && term.datatype.value === type.datatype, "exact");
-    case "nodeKind":
-      return when(isOfKind(term, type.of), "kind");
-    case "only":
-      return isOfKind(term, type.of) ? fit(model, dataset, term, type.value) : undefined;
-    case "term":
-      return "anything";
-    case "enum":
-      return when(
-        type.values.some((value) => sameTerm(term, value)),
-        "exact",
-      );
-    case "list":
-      return when(isNil(term) || follow(dataset, FIRST, [term]).length > 0, "list");
-    case "union":
-      return choose(model, dataset, term, type.members)?.fit;
-    case "shape":
-    case "inline":
-      return targetFit(term, shapeOf(model, type).shape, dataset);
-    case "undescribed":
-      return undefined;
-  }
-}
-
 /**
  * What `toJSON` returns: the same values, with each mapped object copied.
  * One that is already being written further up has only `$shape` and
@@ -382,32 +330,6 @@ function plain(value: unknown, above: readonly Mapped[]): unknown {
   if (stop) return { $shape: value.$shape, $node: value.$node };
   const below = [...above, value];
   return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, plain(each, below)]));
-}
-
-/**
- * The ways a union member can claim a term, from the closest. A literal of the
- * member's datatype, one of its enumerated values or a node whose type is its
- * target class is exact. A node whose type is a subclass of the target class
- * is inherited. The rest say less each: that the term is a list, a kind of
- * term, a node, or nothing at all.
- */
-const FITS = ["exact", "inherited", "list", "kind", "node", "anything"] as const;
-type Fit = (typeof FITS)[number];
-
-function targetFit(
-  term: Term,
-  { targetClasses }: ShapeModel,
-  dataset: DatasetCore,
-): Fit | undefined {
-  if (!isNode(term)) return undefined;
-  if (targetClasses.length === 0) return "node";
-  // A class is an IRI. A literal that spells one is not it.
-  const targeted = (classes: Term[]) =>
-    classes.some((cls) => cls.termType === "NamedNode" && targetClasses.includes(cls.value));
-  const types = follow(dataset, TYPE, [term]);
-  if (targeted(types)) return "exact";
-  const above = follow(dataset, { kind: "oneOrMore", path: SUBCLASS_OF }, types);
-  return targeted(above) ? "inherited" : undefined;
 }
 
 /** Stops the mapping unless what was found is within the bounds. `of` names what was counted. */

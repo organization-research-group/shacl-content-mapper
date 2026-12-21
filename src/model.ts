@@ -241,45 +241,61 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       : { kind: "iriOnly", value: type };
   }
 
-  /** The value type without regard to `sh:nodeKind`. */
-  function constrained(node: Term): ValueType {
+  /**
+   * The constraint that decides the value type of a property shape or a member
+   * of `sh:or`: the first one present, in this order. The others are not read.
+   */
+  function deciding(node: Term) {
     // Paths yield sets, so a list is recognised by its shape and read in order.
     const members = objects(node, SH + "property").find((nested) => {
       const nestedPath = object(nested, SH + "path");
       return nestedPath && JSON.stringify(path(nestedPath)) === JSON.stringify(LIST_MEMBERS);
     });
-    if (members) return { kind: "list", member: valueType(members) };
-
-    const shape = object(node, SH + "node");
-    if (shape) return undescribed(shape, objectRange(node, SH + "node", shape)) ?? reference(shape);
-
-    const alternatives = object(node, SH + "or") ?? object(node, SH + "xone");
-    if (alternatives) {
-      const members = cells(alternatives).flatMap((cell) =>
-        objects(cell, RDF + "first").map(
-          (member) =>
-            undescribed(member, objectRange(cell, RDF + "first", member)) ??
-            (isNodeShape(member) ? reference(member) : valueType(member)),
-        ),
-      );
-      return members.length === 1 && members[0] ? members[0] : { kind: "union", members };
+    if (members) return { predicate: "property", constraint: members } as const;
+    for (const predicate of ["node", "or", "xone", "in", "datatype", "class"] as const) {
+      const constraint = object(node, SH + predicate);
+      if (constraint) return { predicate, constraint };
     }
+  }
 
-    const allowed = object(node, SH + "in");
-    if (allowed) return { kind: "enum", values: list(allowed).flatMap(enumValue) };
-
-    const datatype = object(node, SH + "datatype");
-    if (datatype)
-      return { kind: "literal", datatype: datatype.value, as: representation(datatype.value) };
-
-    const cls = object(node, SH + "class");
-    if (cls) {
-      // Narrowed to a shape only when exactly one shape targets the class.
-      const [only, ...others] = shapesTargeting.get(cls.value) ?? [];
-      return only && others.length === 0 ? reference(only) : { kind: "iri" };
+  /** The value type without regard to `sh:nodeKind`. */
+  function constrained(node: Term): ValueType {
+    const decided = deciding(node);
+    if (!decided) return { kind: "term" };
+    const { predicate, constraint } = decided;
+    switch (predicate) {
+      case "property":
+        return { kind: "list", member: valueType(constraint) };
+      case "node":
+        return (
+          undescribed(constraint, objectRange(node, SH + "node", constraint)) ??
+          reference(constraint)
+        );
+      case "or":
+      case "xone": {
+        const members = cells(constraint).flatMap((cell) =>
+          objects(cell, RDF + "first").map(
+            (member) =>
+              undescribed(member, objectRange(cell, RDF + "first", member)) ??
+              (isNodeShape(member) ? reference(member) : valueType(member)),
+          ),
+        );
+        return members.length === 1 && members[0] ? members[0] : { kind: "union", members };
+      }
+      case "in":
+        return { kind: "enum", values: list(constraint).flatMap(enumValue) };
+      case "datatype":
+        return {
+          kind: "literal",
+          datatype: constraint.value,
+          as: representation(constraint.value),
+        };
+      case "class": {
+        // Narrowed to a shape only when exactly one shape targets the class.
+        const [only, ...others] = shapesTargeting.get(constraint.value) ?? [];
+        return only && others.length === 0 ? reference(only) : { kind: "iri" };
+      }
     }
-
-    return { kind: "term" };
   }
 
   function path(node: Term): Path | undefined {

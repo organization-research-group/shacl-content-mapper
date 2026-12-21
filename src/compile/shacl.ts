@@ -1,6 +1,5 @@
 // SHACL shapes graph -> model. The only place that interprets SHACL.
 
-import { DataFactory } from "n3";
 import type { Term } from "@rdfjs/types";
 import { booleanOf, numberOf } from "../ir.ts";
 import type {
@@ -19,6 +18,7 @@ import type {
   ValueType,
 } from "../ir.ts";
 import { RDF, RDFS, SH, XSD } from "../namespaces.ts";
+import { reader, samePath, termKey } from "./graph.ts";
 import type { ParsedTurtle } from "./turtle.ts";
 
 /** How SHACL addresses the members of an RDF list: `( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`. */
@@ -94,11 +94,7 @@ export class SchemaError extends Error {
 }
 
 export function buildModel({ content, store, nodeRange, objectRange }: ParsedTurtle): Model {
-  const nn = DataFactory.namedNode;
-  const objects = (s: Term, p: string): Term[] => store.getObjects(s, nn(p), null);
-  const object = (s: Term, p: string): Term | undefined => objects(s, p)[0];
-  const has = (s: Term, p: string, o?: string) =>
-    store.countQuads(s, nn(p), o ? nn(o) : null, null) > 0;
+  const { objects, object, has, subjects, predicates, cells, list, path } = reader(store);
   const position = (range: { start: number } | undefined) => range?.start ?? Infinity;
 
   const named = new Map<string, NamedShape>(); // by IRI
@@ -110,7 +106,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
   let expanding = new Set<string>();
   /** Works out what `node` says, unless that is already being done further up: then it has no finite type. */
   function expand(node: Term, work: () => Described): Described {
-    const key = `${node.termType} ${node.value}`;
+    const key = termKey(node);
     if (expanding.has(key)) return { type: { kind: "term" }, omitted: [RECURSIVE] };
     expanding.add(key);
     try {
@@ -183,8 +179,8 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
   /** The shapes that target each class, once each. */
   const shapesTargeting = new Map<string, Term[]>();
   for (const subject of [
-    ...store.getSubjects(nn(SH + "targetClass"), null, null),
-    ...store.getSubjects(nn(RDF + "type"), nn(RDFS + "Class"), null),
+    ...subjects(SH + "targetClass"),
+    ...subjects(RDF + "type", RDFS + "Class"),
   ])
     for (const cls of targetClasses(subject)) {
       const shapes = shapesTargeting.get(cls) ?? [];
@@ -217,7 +213,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   /** Whether a named node is the subject of no triple, so the file does not say what shape it is. */
   const isUndescribed = (node: Term) =>
-    node.termType === "NamedNode" && store.countQuads(node, null, null, null) === 0;
+    node.termType === "NamedNode" && predicates(node).length === 0;
 
   function undescribed(node: Term, source: Range | undefined): ValueType | undefined {
     if (!isUndescribed(node)) return undefined;
@@ -328,9 +324,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     const used = new Set(
       [...INERT, ...read, ...(nodeKinds ? ["nodeKind"] : [])].map((local) => SH + local),
     );
-    const own = store
-      .getPredicates(node, null, null)
-      .map((predicate) => predicate.value)
+    const own = predicates(node)
       .filter((predicate) => predicate.startsWith(SH) && !used.has(predicate))
       .filter(
         (predicate) => values(node, predicate).length > (decided ? spent(decided, predicate) : 0),
@@ -431,23 +425,6 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     }
   }
 
-  function path(node: Term): Path | undefined {
-    if (node.termType === "NamedNode") return { kind: "predicate", iri: node.value };
-    if (has(node, RDF + "first")) return combined("sequence", list(node));
-    const alternatives = object(node, SH + "alternativePath");
-    if (alternatives) return combined("alternative", list(alternatives));
-    for (const kind of ["inverse", "zeroOrMore", "oneOrMore", "zeroOrOne"] as const) {
-      const inner = object(node, `${SH}${kind}Path`);
-      const parsed = inner && path(inner);
-      if (parsed) return { kind, path: parsed };
-    }
-  }
-
-  function combined(kind: "sequence" | "alternative", nodes: Term[]): Path | undefined {
-    const paths = nodes.map(path);
-    return paths.every((each) => each !== undefined) ? { kind, paths } : undefined;
-  }
-
   function enumValue(term: Term): EnumValue[] {
     if (term.termType === "NamedNode") return [{ kind: "iri", value: term.value }];
     if (term.termType !== "Literal") return [];
@@ -463,25 +440,8 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     ];
   }
 
-  const list = (head: Term): Term[] => cells(head).flatMap((cell) => objects(cell, RDF + "first"));
-
-  /** The cells of an RDF list, up to its end or to a cell it has been through already. */
-  function cells(head: Term): Term[] {
-    // A blank node and an IRI can have the same value, so the kind of term is part of the key.
-    const key = (cell: Term) => `${cell.termType} ${cell.value}`;
-    const seen = new Map<string, Term>();
-    for (
-      let cell: Term | undefined = head;
-      cell && !seen.has(key(cell));
-      cell = object(cell, RDF + "rest")
-    )
-      seen.set(key(cell), cell);
-    return [...seen.values()];
-  }
-
   // Declared node shapes are the entry points; the rest are reached by reference.
-  for (const node of store.getSubjects(nn(RDF + "type"), nn(SH + "NodeShape"), null))
-    reference(node);
+  for (const node of subjects(RDF + "type", SH + "NodeShape")) reference(node);
 
   const inSourceOrder = [...named.values()].sort((a, b) => position(a.source) - position(b.source));
   return { shapes: Object.fromEntries(inSourceOrder.map((shape) => [shape.name, shape])) };
@@ -522,7 +482,6 @@ function cardinality(bounds: Bounds): Cardinality {
   return { kind: "many", ...bounds };
 }
 
-const samePath = (a: Path | undefined, b: Path) => JSON.stringify(a) === JSON.stringify(b);
 const localName = (iri: string) =>
   iri.slice(Math.max(iri.lastIndexOf("#"), iri.lastIndexOf("/"), iri.lastIndexOf(":")) + 1);
 const words = (text: string) => text.match(/[\p{L}\p{N}]+/gu) ?? [];

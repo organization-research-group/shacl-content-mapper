@@ -6,17 +6,25 @@ import { fileURLToPath } from "node:url";
 import { PREFIXES } from "./helpers.ts";
 import { rpcClient } from "./rpc.ts";
 
-test("speaks the content mapper protocol over stdio", async (t) => {
+/** Starts the mapper process, which is stopped when the test ends. */
+function start(t: test.TestContext) {
   const child = spawn(
     process.execPath,
     [fileURLToPath(new URL("../src/server.ts", import.meta.url))],
-    {
-      stdio: ["pipe", "pipe", "inherit"],
-    },
+    { stdio: ["pipe", "pipe", "inherit"] },
   );
   t.after(() => void child.kill());
+  return { child, ...rpcClient(child) };
+}
 
-  const { request } = rpcClient(child);
+const shapes = {
+  fileName: "/project/x.shapes.ttl",
+  projectHandle: "p1",
+  content: `${PREFIXES}ex:ThingShape a sh:NodeShape .\n`,
+};
+
+test("speaks the content mapper protocol over stdio", async (t) => {
+  const { child, request } = start(t);
 
   const initialized = await request("initialize", { positionEncodings: ["utf-8", "utf-16"] });
   assert.deepEqual(initialized.result, { positionEncoding: "utf-16", diagnosticSource: "shacl" });
@@ -28,11 +36,7 @@ test("speaks the content mapper protocol over stdio", async (t) => {
   });
   assert.deepEqual(opened.result, {});
 
-  const transformed = await request("transform", {
-    fileName: "/project/x.shapes.ttl",
-    projectHandle: "p1",
-    content: `${PREFIXES}ex:ThingShape a sh:NodeShape .\n`,
-  });
+  const transformed = await request("transform", shapes);
   assert.equal(transformed.result.extension, ".ts");
   assert.match(transformed.result.text, /export interface ThingShape \{/);
   assert.equal(transformed.result.mappings.length, 2);
@@ -42,4 +46,24 @@ test("speaks the content mapper protocol over stdio", async (t) => {
 
   child.stdin.end();
   await once(child, "exit");
+});
+
+test("a transform that fails unexpectedly is an internal error, and the next request is answered", async (t) => {
+  const { request } = start(t);
+  await request("initialize", { positionEncodings: ["utf-16"] });
+
+  // The host sends the content as a string. Anything else fails inside the transform.
+  const failed = await request("transform", { ...shapes, content: 42 });
+  assert.equal(failed.result, undefined);
+  assert.equal(failed.error.code, -32603);
+  assert.match(failed.error.message, /TypeError/);
+
+  // Turtle that does not parse is not a failure of the mapper: it is a diagnostic.
+  const unparsed = await request("transform", { ...shapes, content: `${PREFIXES}ex:Thing a .` });
+  assert.equal(unparsed.error, undefined);
+  assert.equal(unparsed.result.diagnostics.length, 1);
+
+  assert.match((await request("transform", shapes)).result.text, /export interface ThingShape \{/);
+  // Only a method that does not exist is reported as one.
+  assert.equal((await request("nope", {})).error.code, -32601);
 });

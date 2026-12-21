@@ -17,6 +17,19 @@ interface Request {
   params: unknown;
 }
 
+// JSON-RPC error codes.
+const METHOD_NOT_FOUND = -32601;
+const INTERNAL_ERROR = -32603;
+
+/** A request that is refused, with the code that says why. Anything else thrown is a fault of the mapper. */
+class RequestError extends Error {
+  readonly code: number;
+  constructor(code: number, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
 let encoding: PositionEncoding = "utf-16";
 
 function handle({ method, params }: Request): unknown {
@@ -35,7 +48,7 @@ function handle({ method, params }: Request): unknown {
     case "transform":
       return transformShapes((params as TransformParams).content, encoding);
     default:
-      throw new Error(`Method not found: ${method}`);
+      throw new RequestError(METHOD_NOT_FOUND, `Method not found: ${method}`);
   }
 }
 
@@ -61,7 +74,8 @@ process.stdin.on("data", (chunk: Buffer) => {
     try {
       send({ id: request.id, result: handle(request) });
     } catch (error) {
-      send({ id: request.id, error: { code: -32601, message: String(error) } });
+      const code = error instanceof RequestError ? error.code : INTERNAL_ERROR;
+      send({ id: request.id, error: { code, message: String(error) } });
     }
   }
 });

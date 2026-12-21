@@ -30,6 +30,7 @@ import type {
 } from "../ir.ts";
 import { RDF, RDFS, SH, XSD } from "../namespaces.ts";
 import { reader, samePath, termKey } from "./graph.ts";
+import { camelCase, localName, pascalCase, unique } from "./names.ts";
 import type { ParsedTurtle } from "./turtle.ts";
 
 /** How SHACL addresses the members of an RDF list: `( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`. */
@@ -525,26 +526,4 @@ function cardinality(bounds: Bounds): Cardinality {
   if (bounds.max === 1 && bounds.min === 1) return { kind: "one" };
   if (bounds.max === 1 && bounds.min === 0) return { kind: "optional" };
   return { kind: "many", ...bounds };
-}
-
-const localName = (iri: string) =>
-  iri.slice(Math.max(iri.lastIndexOf("#"), iri.lastIndexOf("/"), iri.lastIndexOf(":")) + 1);
-const words = (text: string) => text.match(/[\p{L}\p{N}]+/gu) ?? [];
-const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
-const identifier = (text: string) => (/^[\p{L}_]/u.test(text) ? text : `_${text}`);
-const pascalCase = (text: string) => identifier(words(text).map(capitalize).join(""));
-
-/** "creation date" -> creationDate, "DOI" -> doi, "ISBN-10" -> isbn10, "isPartOf" -> isPartOf */
-function camelCase(text: string): string {
-  const [head = "", ...tail] = words(text);
-  const first =
-    head === head.toUpperCase() ? head.toLowerCase() : head.charAt(0).toLowerCase() + head.slice(1);
-  return identifier(first + tail.map(capitalize).join(""));
-}
-
-function unique(base: string, taken: Set<string>): string {
-  let name = base;
-  for (let n = 2; taken.has(name); n++) name = `${base}${n}`;
-  taken.add(name);
-  return name;
 }

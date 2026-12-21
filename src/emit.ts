@@ -155,14 +155,14 @@ function arrayOf(element: ValueType, type: Fragment): Fragment {
     .add(compound ? ")[]" : "[]");
 }
 
-/** `readonly [T, ...T[]]`. The type is written twice, so it is made twice. */
-function nonEmptyArrayOf(element: ValueType, type: () => Fragment): Fragment {
+/** `readonly [T, ...T[]]`. Adding a fragment copies it, so the one type is added twice. */
+function nonEmptyArrayOf(element: ValueType, type: Fragment): Fragment {
   const compound = isCompound(element);
   return new Fragment()
     .add("readonly [")
-    .add(type())
+    .add(type)
     .add(compound ? ", ...(" : ", ...")
-    .add(type())
+    .add(type)
     .add(compound ? ")[]]" : "[]]");
 }
 
@@ -194,11 +194,9 @@ function typeOf(value: ValueType, indent: string): Fragment {
       // name never resolves, and TypeScript reports it at the reference.
       return out.mapped(`${value.name}_is_not_described_in_this_file`, value.source);
     case "list": {
-      const member = () => typeOf(value.member, indent);
+      const member = typeOf(value.member, indent);
       // With a member required, the list has a first one.
-      return value.min > 0
-        ? nonEmptyArrayOf(value.member, member)
-        : arrayOf(value.member, member());
+      return (value.min > 0 ? nonEmptyArrayOf : arrayOf)(value.member, member);
     }
     case "enum":
       return out.add([...new Set(value.values.map(enumType))].join(" | ") || "never");

@@ -47,7 +47,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 
 - [x] `sh:name` as the property name, else the path's local name
 - [x] Distinct predicates with the same local name fall back to the predicate as written, such as `dc:title`
-- [ ] Stable numbering for repeated properties when a generated suffix collides with another field
+- [x] Repeated properties are numbered with every name known, so a number is never another field's name
 - [x] `rdfs:label` of a node shape in its doc comment
 - [ ] `sh:description` in the property's doc comment
 - [ ] Language-tagged `sh:name` (the first literal is used)
@@ -79,7 +79,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 
 - [x] `sh:node` to a named shape, including recursion
 - [x] `sh:node` to a blank-node shape, as an inline object type
-- [ ] A blank-node shape that refers to itself. Partial: the inner reference becomes `Term`
+- [x] A blank-node shape or constraint that contains itself ends in `Term` there, which the doc comment says
 
 ### Other (§4.8)
 

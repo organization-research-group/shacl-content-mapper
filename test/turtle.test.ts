@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { Term } from "@rdfjs/types";
 import { DataFactory } from "n3";
 import { parseTurtle } from "../src/compile/turtle.ts";
 import { EX, parse } from "./helpers.ts";
@@ -40,6 +41,30 @@ test("the object of a triple is located, including a blank node's opening bracke
   const title = namedNode(`${EX}Title`);
   const path = turtle.objectRange(title, `${SH}path`, namedNode(`${EX}title`));
   assert.equal(path && source.slice(path.start, path.end), "ex:title");
+});
+
+test("an object that no token stands for has no location, and not that of the token before it", () => {
+  const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+  const text = `@prefix ex: <${EX}> .\nex:s ex:empty () ; ex:list ( ex:a () ) , ex:b .\n`;
+  const turtle = parse(text);
+  const s = namedNode(`${EX}s`);
+  const nil = namedNode(`${RDF}nil`);
+  const at = (subject: Term, predicate: string, object: Term) => {
+    const range = turtle.objectRange(subject, predicate, object);
+    return range && text.slice(range.start, range.end);
+  };
+  // `()` is rdf:nil, written with no term. The predicate before it is not where it is.
+  assert.equal(at(s, `${EX}empty`, nil), undefined);
+  // Members and what follows a list are still found.
+  assert.equal(at(s, `${EX}list`, namedNode(`${EX}b`)), "ex:b");
+  const [head] = turtle.store.getSubjects(namedNode(`${RDF}first`), namedNode(`${EX}a`), null);
+  assert.ok(head);
+  assert.equal(at(head, `${RDF}first`, namedNode(`${EX}a`)), "ex:a");
+  const [second] = turtle.store.getObjects(head, namedNode(`${RDF}rest`), null);
+  assert.ok(second);
+  assert.equal(at(second, `${RDF}first`, nil), undefined);
+  // The end of a list is not written either.
+  assert.equal(at(second, `${RDF}rest`, nil), undefined);
 });
 
 test("a grammar error is located at its token, a lexer error at its line", () => {

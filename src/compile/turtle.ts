@@ -83,6 +83,11 @@ export function parseTurtle(content: string): ParseResult {
         case ".":
           atStatementStart = true;
           return;
+        case "(":
+        case ")":
+          // `()` and the end of a list are rdf:nil, which no term token stands for.
+          lastTermToken = undefined;
+          break;
         case "IRI":
         case "prefixed":
         case "literal":

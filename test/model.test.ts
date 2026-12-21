@@ -241,6 +241,41 @@ test("a nested property with the list-member path makes the value a list", () =>
   });
 });
 
+test("nested properties make an inline shape when nothing else decides the type", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:a ; sh:maxCount 1 ;
+        sh:property [ sh:path ex:x ; sh:datatype xsd:string ; sh:maxCount 1 ] , [ sh:path ex:y ; sh:node ex:S ] ] ;
+      sh:property [ sh:path ex:b ; sh:node ex:S ; sh:property [ sh:path ex:x ] ] ;
+      sh:property [ sh:path ex:c ; sh:datatype xsd:string ; sh:property [ sh:path ex:x ] ] ;
+      sh:property [ sh:path ex:d ; sh:property [ sh:path ex:x ] ,
+        [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:datatype xsd:string ] ] ;
+      sh:property [ sh:path ex:e ; sh:property [ sh:path ex:x ; sh:deactivated true ] ] .`);
+  const [a, ...rest] = shapes["S" as ShapeName]?.properties ?? [];
+  assert.ok(a?.value.kind === "inline");
+  assert.deepEqual(a.untyped, []);
+  assert.deepEqual(
+    a.value.shape.properties.map((each) => [each.name, each.value.kind, each.cardinality.kind]),
+    [
+      ["x", "literal", "optional"],
+      ["y", "shape", "many"],
+    ],
+  );
+  assert.deepEqual(
+    rest.map((each) => [each.value.kind, each.untyped]),
+    [
+      // Each of these says more about the value, so the nested properties are left out.
+      ["shape", ["sh:property"]],
+      ["literal", ["sh:property"]],
+      // The list-member property is used. The other is not.
+      ["list", ["sh:property"]],
+      ["term", []],
+    ],
+  );
+});
+
 test("what is not read at each level is recorded: other node kinds, and counts that are not a property's own", () => {
   const { shapes } = model(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .

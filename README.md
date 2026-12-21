@@ -119,6 +119,7 @@ raises a `ShapeError` at the property that is wrong.
 | `sh:class`                                     | the one shape targeting the class, else `IRI` | term kind                                      |
 | `sh:nodeKind sh:IRI`                           | `IRI`                                         | value is an IRI                                |
 | `sh:nodeKind sh:IRI` beside one of the above   | that type                                     | also that the value is an IRI                  |
+| any other nested `sh:property`                 | an object type with those properties          | value is an IRI or blank node, each property   |
 | none of these                                  | RDF/JS `Term`                                 | nothing                                        |
 
 A literal must have the lexical form of its datatype: `"1.5"` is not an
@@ -187,8 +188,9 @@ come out very large.
 
 One constraint decides a property's type: the first that is present of a
 nested list-member property, `sh:node`, `sh:or`, `sh:xone`, `sh:in`,
-`sh:datatype` and `sh:class`. With both `sh:node` and `sh:class`, `sh:class` is
-not checked. Only one value of the constraint is used: `sh:node ex:A, ex:B`
+`sh:datatype` and `sh:class`, and after those, all other nested `sh:property`
+together. With both `sh:node` and `sh:class`, `sh:class` is not checked, and
+beside `sh:node` nested properties are not read. Only one value of the constraint is used: `sh:node ex:A, ex:B`
 gives the type of one shape. What is left out like this, and `sh:` constraints
 that are not supported, are named in the property's doc comment, so they show on
 hover.

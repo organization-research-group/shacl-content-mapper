@@ -252,10 +252,8 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       .getPredicates(node, null, null)
       .map((predicate) => predicate.value)
       .filter((predicate) => predicate.startsWith(SH) && !used.has(predicate))
-      // Only one value of the deciding predicate is used.
       .filter(
-        (predicate) =>
-          values(node, predicate).length > (predicate === SH + decided?.predicate ? 1 : 0),
+        (predicate) => values(node, predicate).length > (decided ? spent(decided, predicate) : 0),
       )
       .map((predicate) => `sh:${predicate.slice(SH.length)}`);
     const { type, omitted } = decided ? constrained(node, decided) : exactly({ kind: "term" });
@@ -273,30 +271,32 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
    * The constraint that decides the value type of a property shape or a member
    * of `sh:or`: the first one present, in this order. The others are not read.
    */
-  function deciding(node: Term) {
+  function deciding(node: Term): Deciding | undefined {
+    const nested = properties(node);
     // Paths yield sets, so a list is recognised by its shape and read in order.
-    const members = properties(node).find((nested) => {
-      const nestedPath = object(nested, SH + "path");
+    const members = nested.find((each) => {
+      const nestedPath = object(each, SH + "path");
       return nestedPath && samePath(path(nestedPath), LIST_MEMBERS);
     });
-    if (members) return { predicate: "property", constraint: members } as const;
+    if (members) return { by: "members", constraint: members };
     const shapes = objects(node, SH + "node");
     // One that is not described comes first, so that it is reported.
     const shape = shapes.find(isUndescribed) ?? shapes[0];
-    if (shape) return { predicate: "node", constraint: shape } as const;
-    for (const predicate of ["or", "xone", "in", "datatype", "class"] as const) {
-      const constraint = object(node, SH + predicate);
-      if (constraint) return { predicate, constraint };
+    if (shape) return { by: "node", constraint: shape };
+    for (const by of ["or", "xone", "in", "datatype", "class"] as const) {
+      const constraint = object(node, SH + by);
+      if (constraint) return { by, constraint };
     }
+    // Last, since each of the others says more about a value than its properties do.
+    if (nested.length > 0) return { by: "properties" };
   }
 
   /** The value type that the deciding constraint gives, without regard to `sh:nodeKind`. */
-  function constrained(
-    node: Term,
-    { predicate, constraint }: NonNullable<ReturnType<typeof deciding>>,
-  ): Described {
-    switch (predicate) {
-      case "property": {
+  function constrained(node: Term, decided: Deciding): Described {
+    if (decided.by === "properties") return exactly({ kind: "inline", shape: shapeBody(node) });
+    const { by, constraint } = decided;
+    switch (by) {
+      case "members": {
         const member = described(constraint, OF_LIST_MEMBERS);
         return { type: { kind: "list", member: member.type }, omitted: member.omitted };
       }
@@ -311,7 +311,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
             const missing = undescribed(member, objectRange(cell, RDF + "first", member));
             if (missing) return exactly(missing);
             // A nested property may be there to make the member a list, not a shape.
-            const shape = isNodeShape(member) && deciding(member)?.predicate !== "property";
+            const shape = isNodeShape(member) && deciding(member)?.by !== "members";
             // A node shape has properties of its own to say what they leave out.
             return shape ? reference(member) : described(member);
           }),
@@ -392,6 +392,24 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   const inSourceOrder = [...named.values()].sort((a, b) => position(a.source) - position(b.source));
   return { shapes: Object.fromEntries(inSourceOrder.map((shape) => [shape.name, shape])) };
+}
+
+/** The constraint that decides a value type. `properties` stands for every nested property shape together. */
+type Deciding =
+  | { by: "members" | "node" | "or" | "xone" | "in" | "datatype" | "class"; constraint: Term }
+  | { by: "properties" };
+
+/** How many values of a predicate the deciding constraint accounts for. */
+function spent(decided: Deciding, predicate: string): number {
+  switch (decided.by) {
+    case "properties":
+      return predicate === SH + "property" ? Infinity : 0;
+    case "members":
+      return predicate === SH + "property" ? 1 : 0;
+    default:
+      // Only one value of the deciding predicate is used.
+      return predicate === SH + decided.by ? 1 : 0;
+  }
 }
 
 /** A value type, and the `sh:` constraints written beside it that it leaves out. */

@@ -26,7 +26,7 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 ### Property shapes and paths (§2.3)
 
 - [x] `sh:property` with named (shared) and inline property shapes
-- [ ] `sh:property` inside a property shape. Partial: only to describe list members
+- [x] `sh:property` inside a property shape. The values are objects with those properties, where no other constraint decides the type
 - [x] Predicate paths
 - [x] Inverse paths
 - [x] Sequence paths

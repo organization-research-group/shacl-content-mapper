@@ -513,6 +513,43 @@ test("JSON of books and their authors does not grow with the ways from one to an
   assert.ok(text.length < 4_000, `${text.length} characters`);
 });
 
+test("a value described by nested properties is an object with those properties", () => {
+  const orders = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:OrderShape a sh:NodeShape ;
+      sh:property [ sh:path ex:address ; sh:maxCount 1 ;
+        sh:property [ sh:path ex:city ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] ;
+        sh:property [ sh:path ex:line ; sh:datatype xsd:string ] ] .`);
+  assert.ok(orders.ok);
+  const { OrderShape } = instantiate(buildModel(orders.turtle));
+  assert.ok(OrderShape);
+  const order = (turtle: string, node: string) => OrderShape.from(data(turtle), EX + node) as any;
+
+  const { address } = order(
+    `ex:o ex:address [ ex:city "Delft" ; ex:line "Oude Delft 1", "NL" ] .`,
+    "o",
+  );
+  assert.deepEqual(
+    [address.$shape, address.city, [...address.line].sort()],
+    [null, "Delft", ["NL", "Oude Delft 1"]],
+  );
+  assert.equal(order(`ex:o ex:other "x" .`, "o").address, undefined);
+  assert.throws(
+    () => order(`ex:o ex:address ex:a . ex:a ex:line "NL" .`, "o"),
+    (error: ShapeError) => {
+      assert.deepEqual(
+        [error.shape, error.node.value, error.path],
+        [null, `${EX}a`, ["address", "city"]],
+      );
+      return true;
+    },
+  );
+  assert.throws(
+    () => order(`ex:o ex:address "Delft" .`, "o"),
+    /OrderShape\.address of <.*o>: "Delft"\S* is not a node for an anonymous shape/,
+  );
+});
+
 test("a literal must have the lexical form of its datatype", () => {
   const lexical = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .

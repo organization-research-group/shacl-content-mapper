@@ -4,7 +4,7 @@
 // has a counterpart there, and both are exhaustive over the same union, so
 // adding a case to the model breaks the build until both handle it.
 
-import { numberOf } from "./ir.ts";
+import { booleanOf, numberOf } from "./ir.ts";
 import type {
   EnumValue,
   Model,
@@ -237,7 +237,7 @@ function enumType(value: EnumValue): string {
       return number !== undefined && Number.isFinite(number) ? String(number) : "number";
     }
     case "boolean":
-      return String(value.value === "true" || value.value === "1");
+      return String(booleanOf(value.value) === true);
     case "string":
       return JSON.stringify(value.value);
     case "dateTime":

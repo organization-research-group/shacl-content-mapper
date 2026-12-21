@@ -2,6 +2,7 @@
 
 import { DataFactory } from "n3";
 import type { Term } from "@rdfjs/types";
+import { booleanOf } from "./ir.ts";
 import type {
   Bounds,
   Cardinality,
@@ -123,9 +124,10 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   /** The property shapes of a node shape, or nested in a property shape, that are in force. */
   const properties = (node: Term) =>
-    objects(node, SH + "property").filter(
-      (each) => !["true", "1"].includes(object(each, SH + "deactivated")?.value ?? ""),
-    );
+    objects(node, SH + "property").filter((each) => {
+      const deactivated = object(each, SH + "deactivated");
+      return !deactivated || booleanOf(deactivated.value) !== true;
+    });
   /** How many values a property shape allows. */
   const counts = (node: Term): Bounds => {
     const max = Number(object(node, SH + "maxCount")?.value ?? Infinity);

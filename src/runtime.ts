@@ -9,7 +9,7 @@
 // types cannot express (sh:pattern, ranges, SPARQL) are not checked.
 
 import type { BlankNode, DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
-import { numberOf, shapeNamed } from "./ir.ts";
+import { booleanOf, numberOf, shapeNamed } from "./ir.ts";
 import type {
   Bounds,
   EnumValue,
@@ -578,9 +578,7 @@ function literalValue(term: Literal, as: Representation, fail: Fail): unknown {
     case "double":
       return numberOf(term.value, as) ?? invalid("number");
     case "boolean":
-      if (term.value === "true" || term.value === "1") return true;
-      if (term.value === "false" || term.value === "0") return false;
-      return invalid("boolean");
+      return booleanOf(term.value) ?? invalid("boolean");
     case "dateTime":
     case "dateTimeStamp": {
       const date = dateTime(term.value, as === "dateTimeStamp");

@@ -45,6 +45,16 @@ export function numberOf(lexical: string, as: keyof typeof NUMBER): number | und
   return NUMBER[as].test(lexical) ? Number(lexical.replace("INF", "Infinity")) : undefined;
 }
 
+/**
+ * The boolean an `xsd:boolean` literal stands for, if its lexical form is
+ * valid. Shared for the same reason as `numberOf`.
+ */
+export function booleanOf(lexical: string): boolean | undefined {
+  if (lexical === "true" || lexical === "1") return true;
+  if (lexical === "false" || lexical === "0") return false;
+  return undefined;
+}
+
 export type EnumValue =
   | { kind: "iri"; value: string }
   | { kind: "literal"; value: string; datatype: string; language: string; as: Representation };

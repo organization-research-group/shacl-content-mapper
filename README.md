@@ -4,27 +4,36 @@ A TypeScript 7.1 [content mapper](https://www.typescriptlang.org/docs/handbook/c
 for RDF. Import SHACL shapes written in Turtle and get types for them, plus a
 runtime built from the same model. Nothing is generated on disk.
 
-> **Our goal is for every successful mapping to return a fully materialized,
-> type-safe object.** The mapper checks what it needs to construct the
+> **Every successful mapping returns a fully materialized, type-safe
+> object.** The mapper checks what it needs to construct the
 > generated TypeScript representation, following SHACL semantics wherever
 > possible. Mapping success makes no claim about SHACL conformance.
 
-A node is mapped in full, with every node it leads to, before it is
-returned. `from()` and `all()` throw a `ShapeError` if one does not fit;
-`safeFrom()` and `safeAll()` return it. [docs/plan.md](docs/plan.md) has
-what comes next.
+The mapper follows every mapped property before it returns a root.
+If a nested value fails, `from()` and `all()` throw a `ShapeError`.
+`safeFrom()` and `safeAll()` return mapping errors as data.
 
-<!-- prettier-ignore -->
+The [example](example/main.ts) includes a record with no release date where
+the shape requires one. Use `safeAll()` to report it and print the other one.
+
 ```ts
+import { readFileSync } from "node:fs";
+import { Parser, Store } from "n3";
 import { RecordShape } from "./music.shapes.ttl";
 
-for (const record of RecordShape.all(store)) {
-  record.title;   // string                 sh:datatype xsd:string, sh:minCount 1, sh:maxCount 1
-  record.artist;  // GroupShape             sh:node :GroupShape
-  record.tracks;  // readonly TrackShape[]  sh:node :TrackShape, sh:minCount 1
-  record.titel;   // compile error
+const data = readFileSync(new URL("./data.ttl", import.meta.url), "utf8");
+const store = new Store(new Parser().parse(data));
+const { values: records, errors } = RecordShape.safeAll(store);
+
+for (const error of errors) console.warn(error.message);
+for (const record of records) {
+  const songwriters = record.tracks.map((track) => track.songwriters.map((person) => person.name));
+  console.log(record.title, songwriters);
 }
 ```
+
+TypeScript infers `record.title` as `string` and `record.tracks` as
+`readonly TrackShape[]`. It catches `record.titel` at compile time.
 
 ## Mapping and SHACL validation
 
@@ -47,7 +56,8 @@ The mapper runs without a validation engine.
 A title can map to a string even if it fails a pattern. Conversely, a
 publisher can satisfy a union member's constraints yet lack the `rdf:type`
 the mapper uses to select that member. See [coverage](docs/coverage.md)
-for supported constraints and limitations.
+for supported constraints and limitations. The [plan](docs/plan.md)
+describes the upcoming ORG website migration.
 
 ## Run it
 
@@ -66,8 +76,9 @@ typescript-eslint reads code through the TypeScript 6 API, so `typescript` is
 an alias for `@typescript/typescript6` here, and TypeScript 7 is installed as
 `@typescript/native`. `tsc` is TypeScript 7.
 
-In a project of your own, register the mapper in `tsconfig.json` (see
-`example/tsconfig.json`), pass `--runExternalCode` to `tsc`, and start Node
+In a project of your own, register the mapper under the top-level
+`contentMappers` key in [tsconfig.json](example/tsconfig.json),
+pass `--runExternalCode` to `tsc`, and start Node
 with `--import shacl-content-mapper/register`.
 
 The example uses two Turtle files:
@@ -85,7 +96,7 @@ x.shapes.ttl
     │  compile/turtle.ts            N3.js parse, with source positions
     ▼
   quads + positions
-    │  compile/shacl.ts      the only code that interprets SHACL
+    │  compile/declarations.ts → shacl.ts   the only code that interprets SHACL
     ▼
   model (ir.ts)                    plain JSON
     ├─ compile/emit.ts             virtual .ts module + span mappings   (type checking)
@@ -127,9 +138,9 @@ A mapper only covers type checking, so the Node hooks provide the value at
 runtime. Both go through `compile/transform.ts`, which a bundler plugin could
 call as well.
 
-Only `compile/` imports the Turtle parser. The runtime does not import
-`compile/`, and neither do `ir.ts`, `namespaces.ts` and `protocol.ts`, which
-both halves use. `npm run lint` fails on an import that breaks this.
+Only `compile/` imports the Turtle parser. The runtime, `ir.ts`,
+`namespaces.ts` and `protocol.ts` stay independent of `compile/`.
+ESLint checks static imports, including imports between entry points.
 
 ### Reading order
 
@@ -157,33 +168,37 @@ raises a `ShapeError` at the property that is wrong.
 
 ## Shapes
 
-| SHACL                                          | Type                                                       | Checked                                        |
-| ---------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------- |
-| `sh:minCount 1`, `sh:maxCount 1`               | `T`                                                        | exactly one value                              |
-| `sh:maxCount 1`                                | `T \| undefined`                                           | at most one value                              |
-| otherwise                                      | `readonly T[]`                                             | `sh:minCount`, `sh:maxCount`                   |
-| `sh:datatype`, common XSD types                | `string`, `number`, `boolean`, `Date`                      | datatype, lexical form                         |
-| `sh:datatype rdf:langString`                   | `LangString`                                               | datatype                                       |
-| `sh:datatype`, anything else                   | RDF/JS `Literal`                                           | datatype                                       |
-| `sh:node`                                      | the shape's interface                                      | value is an IRI or blank node                  |
-| `sh:or`, `sh:xone`                             | union                                                      | the member with the closest claim to the value |
-| nested `sh:property` with the list-member path | `readonly T[]`, in list order                              | well-formed list, members, their count         |
-| `sh:in`                                        | union of literal types                                     | membership                                     |
-| `sh:class`                                     | the one shape targeting the class, else `IRI \| BlankNode` | term kind                                      |
-| `sh:nodeKind`                                  | `IRI`, `BlankNode`, `Literal`, or two of them              | kind of term                                   |
-| `sh:nodeKind` beside one of the above          | that type                                                  | also the kind of term                          |
-| any other nested `sh:property`                 | an object type with those properties                       | value is an IRI or blank node, each property   |
-| none of these                                  | RDF/JS `Term`                                              | nothing                                        |
+| SHACL                                           | Type                                                       | Checked                                        |
+| ----------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------- |
+| `sh:minCount 1`, `sh:maxCount 1`                | `T`                                                        | exactly one value                              |
+| `sh:maxCount 1`                                 | `T \| undefined`                                           | at most one value                              |
+| otherwise                                       | `readonly T[]`                                             | `sh:minCount`, `sh:maxCount`                   |
+| `sh:datatype xsd:string` or `xsd:anyURI`        | `string`                                                   | datatype                                       |
+| Common numeric, boolean and date-time datatypes | `number`, `boolean`, `Date`                                | datatype, lexical form                         |
+| `sh:datatype rdf:langString`                    | `LangString`                                               | datatype                                       |
+| `sh:datatype`, anything else                    | RDF/JS `Literal`                                           | datatype                                       |
+| `sh:node`                                       | the shape's interface                                      | IRI or blank node and all mapped fields        |
+| `sh:or`, `sh:xone`                              | union                                                      | the member with the closest claim to the value |
+| nested `sh:property` with the list-member path  | `readonly T[]`, in list order                              | well-formed list, members, their count         |
+| `sh:in`                                         | union of literal types where possible                      | membership and conversion                      |
+| `sh:class`                                      | the one shape targeting the class, else `IRI \| BlankNode` | term kind                                      |
+| `sh:nodeKind`                                   | `IRI`, `BlankNode`, `Literal`, or two of them              | kind of term                                   |
+| `sh:nodeKind` beside one of the above           | that type, narrowing the `sh:class` fallback if applicable | also the kind of term                          |
+| any other nested `sh:property`                  | an object type with those properties                       | value is an IRI or blank node, each property   |
+| none of these                                   | RDF/JS `Term`                                              | nothing                                        |
 
-A literal must have the lexical form of its datatype: `"1.5"` is not an
-`xsd:integer`, and `"INF"` is an `xsd:double`, read as `Infinity`. An
-`xsd:dateTime` without a timezone is read as UTC.
+The mapper checks lexical forms when converting numbers, booleans and
+dates. It rejects `"1.5"^^xsd:integer` and reads `"INF"^^xsd:double` as
+`Infinity`. An `xsd:dateTime` without a timezone is read as UTC.
+`xsd:dateTimeStamp` requires a timezone.
 
 A named node shape becomes an interface and a value of the same name. A
 blank-node shape is written inline. Every object has `$node` (the RDF/JS
 term) and `$shape` (the shape's name, or `null`), which narrows unions.
 
-The value has four methods. All are synchronous and make the same objects.
+The value has four synchronous methods. The single-node methods accept
+an RDF/JS term or an IRI string. The batch methods include instances of
+subclasses and return empty results when there are no targets.
 
 | Method                              | Maps                              | A node that does not fit                                      |
 | ----------------------------------- | --------------------------------- | ------------------------------------------------------------- |
@@ -192,21 +207,25 @@ The value has four methods. All are synchronous and make the same objects.
 | `BookShape.safeFrom(dataset, node)` | as `from`                         | `{ success: false, errors }`, else `{ success: true, value }` |
 | `BookShape.safeAll(dataset)`        | as `all`                          | `{ values, errors }`, with one error for each target left out |
 
-Use `all` in a build that must stop at a bad record, and `safeAll` to go on
-with the rest:
+Use `all` in a build that must stop at a bad record. Use `safeAll` to keep
+the successful roots. For one node, narrow the result of `safeFrom` by
+`success`. The error list on failure always has a first element.
 
 ```ts
-const { values: books, errors } = BookShape.safeAll(store);
-for (const error of errors) console.warn(error.message);
-for (const book of books) renderBook(book);
+const node = "http://example.org/Doe2020";
+const result = BookShape.safeFrom(store, node);
+if (result.success) console.log(result.value.title);
+else console.warn(result.errors[0].message);
 ```
 
-A node fits only if every node it leads to fits, so a publisher with two
-names fails each book it published. Within a call it is read once, and
-each of those books gets its own error. A `ShapeError` has the `root` that was
-asked for, the `node` and `shape` with the value that does not fit, the
-`path` from the root to it (property names, and positions in RDF lists) and
-the `reason`:
+A node fits only if every node reached through its mapped fields fits.
+If a publisher has two names where only one is allowed, every book that
+references it fails. In one `safeAll` call, the mapper checks that publisher
+once and gives each book its own error.
+
+A `ShapeError` identifies the requested `root`, the offending `node` and
+`shape`, and the `reason`. Its `path` contains property names and zero-based
+RDF list positions from the root to the failure.
 
 ```
 PublisherShape.name of <…publisher:Example>: expected at most 1 value(s), found 2 (publisher.name of <…reading:Doe2020>)
@@ -219,15 +238,16 @@ A reference to a named shape that the file says nothing about, in `sh:node`,
 x.shapes.ttl(5,47): error TS2304: Cannot find name 'PersonShap_is_not_described_in_this_file'.
 ```
 
-A shape described in another file is reported too, because shapes cannot yet
-span files. At runtime, a value of such a property fails the mapping.
+The compiler cannot yet resolve shapes across files. At runtime, a direct
+reference to an undescribed shape fails for any supplied value. In a union,
+an undescribed member never matches.
 
 Properties are plain values on the object itself, so `{ ...book }` copies
-them and nothing is read from the dataset afterwards. Within one call, a
-node that several objects refer to is one object, and a cycle in the data is
-a cycle of objects. Objects, their arrays and language strings are frozen.
-A `Date` cannot be, so copy one before changing it, and RDF/JS terms are
-left as the dataset gave them.
+them and nothing is read from the dataset afterwards. Within one call,
+successful roots share one object per shape and RDF node. A cycle in the
+data is a cycle of objects. Mapped objects, their array properties and
+language strings are frozen. Copy a `Date` before changing it because its
+value remains mutable. RDF/JS terms are left as the dataset gave them.
 
 `JSON.stringify` writes a nested object in full, with two exceptions. A named
 node has only `$shape` and `$node` when an object of its shape is already
@@ -239,16 +259,17 @@ since its identifier says little, unless that same node is being written
 further up. Both rules end a cycle. A dense graph of blank nodes can still
 come out very large.
 
-One constraint decides a property's type: the first that is present of a
-nested list-member property, `sh:node`, `sh:or`, `sh:xone`, `sh:in`,
-`sh:datatype` and `sh:class`, and after those, all other nested `sh:property`
-together. With both `sh:node` and `sh:class`, `sh:class` is not checked, and
-beside `sh:node` nested properties are not read. Only one value of the
-constraint is used: `sh:node ex:A, ex:B` gives the type of one shape. What is left out like this, and `sh:` constraints
-that are not supported, are named in the property's doc comment, so they show on
-hover. The comment starts with the property's `sh:description`, if it has one.
+The compiler first looks for a nested list-member property. Otherwise it
+uses the first available constraint in this order — `sh:node`, `sh:or`,
+`sh:xone`, `sh:in`, `sh:datatype`, `sh:class`. If none applies, it groups
+all active nested properties into one inline shape.
 
-`sh:nodeKind` alone gives the term as it is. An IRI is a string, typed `IRI`.
+For example, `sh:node` takes precedence over `sh:class` and ordinary
+nested properties. With `sh:node ex:A, ex:B`, only one shape supplies
+the type. The property's doc comment starts with its `sh:description`,
+if present, and lists unused constraints on hover.
+
+`sh:nodeKind` alone represents an IRI as a string, typed `IRI`.
 A blank node or a literal is the RDF/JS term, so with `sh:BlankNodeOrIRI` test
 for a string before using one.
 
@@ -345,17 +366,20 @@ VS Code, see `dhtml-vscode` in the sample mapper below.
   and Daniel Rosenwasser's
   [sample mapper](https://github.com/DanielRosenwasser/content-mapper-sample).
 - Compound extensions work, so `.shapes.ttl` leaves other `.ttl` files alone.
-- While a mapper reports a diagnostic, `tsc` reports no type errors for the
-  project at all. Diagnostics are therefore used only for a file that cannot
-  be read as shapes: a Turtle syntax error (`error shacl1`), and a
-  `sh:minCount` or `sh:maxCount` that is not a non-negative integer
-  (`error shacl2`), each at its Turtle position. The loader throws for the
-  same two, a `SyntaxError` or a `SchemaError`, when the file is imported.
-  Anything else wrong in a shapes file becomes a type error in the generated
-  module, mapped back to the Turtle.
+- The server prefers UTF-16 offsets and uses UTF-8 byte offsets if that
+  is the only supported encoding offered. It rejects initialization if
+  the host offers neither.
+- A Turtle syntax error produces `shacl1` in `tsc` and a `SyntaxError` on
+  import. A malformed or repeated count with distinct values on a mapped
+  property or list member produces `shacl2` and a `SchemaError`. Each count
+  must be a literal whose text denotes a non-negative safe integer.
+  For example, `"2"` is accepted and `2.0` is rejected.
+- While a mapper diagnostic is present, `tsc` suppresses other type errors
+  in the project. An unresolved shape reference is an ordinary TypeScript
+  error and appears alongside other type errors.
 - Several virtual spans may map to one original span.
 - With `--incremental`, output is cached by package name and version. While
   changing the mapper, bump the version or pass `--force`.
-- N3.js has no positions on quads. `compile/turtle.ts` gets them from the parser's
-  `onToken` callbacks (N3.js 2.11) and a data factory that records what it
-  creates.
+- N3.js has no positions on quads. `compile/turtle.ts` uses the parser's
+  token callbacks and a data factory to locate source spans, including
+  multiline literals and individual list members.

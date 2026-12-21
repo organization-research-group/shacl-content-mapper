@@ -16,7 +16,7 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 - [x] Node shapes that are only referenced (`sh:node`, members of `sh:or`)
 - [x] A reference to a named shape that is the subject of no triple, as a type error at the reference
 - [ ] Node shapes with neither a type nor a reference
-- [x] `sh:targetClass`, several per shape. Used by `all()` and to tell union members apart. Instances of subclasses are included, by `rdfs:subClassOf` in the data, and in a union a node's own class comes before one above it
+- [x] `sh:targetClass`, several per shape. Both `all()` and `safeAll()` include instances of subclasses via `rdfs:subClassOf` in the data. Each target appears once
 - [x] Implicit class targets (a shape that is also an `rdfs:Class`)
 - [ ] `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`
 - [x] `sh:deactivated` on property shapes, including nested ones that would make a value a list
@@ -55,26 +55,28 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 
 ### Value type (§4.1)
 
-- [x] `sh:datatype` with `xsd:string`, `xsd:anyURI`, `xsd:boolean`, the common numeric types, `xsd:dateTime`. The lexical form is checked. A dateTime without a timezone is read as UTC
+- [x] `xsd:string` and `xsd:anyURI` as strings, without checking URI syntax
+- [x] `xsd:boolean` and common numeric types with lexical checks
+- [x] `xsd:dateTime` and `xsd:dateTimeStamp` as `Date`. A dateTime without a timezone is read as UTC. A dateTimeStamp must include a timezone
 - [x] `sh:datatype rdf:langString`
 - [x] Any other `sh:datatype`, as an RDF/JS `Literal`. The lexical form is not checked
 - [ ] `xsd:date`, `xsd:time`, `xsd:gYear`, durations as something better than a `Literal`
 - [ ] Integers beyond `Number.MAX_SAFE_INTEGER`
 - [x] `sh:class` maps to the shape when exactly one shape targets the class
 - [x] `sh:class` with zero or multiple target shapes maps to `IRI | BlankNode`, or to the one that `sh:nodeKind` allows. The class itself is not checked
-- [x] `sh:nodeKind`, all six kinds. Alone, an IRI is its string and a blank node or literal is the RDF/JS term. Beside another constraint the kind is checked and the type is unchanged
+- [x] `sh:nodeKind`, all six kinds. An IRI becomes a string and a blank node or literal stays an RDF/JS term. The kind narrows the `sh:class` fallback above. With a shape, datatype, list, enumeration or union it adds a kind check to the selected representation
 
 ### Cardinality (§4.2)
 
 - [x] `sh:minCount` and `sh:maxCount` count distinct value nodes on mapped paths. Counts on nested list members are tracked above.
-- [x] A count that is not a literal with the lexical form of a non-negative integer is an error in the shapes file, on a property and on the members of a list. It is not a mapping failure
-- [x] So is a count with more than one value, such as `sh:maxCount 1, 2`. SHACL allows one, and which of two bounds the property would depend on the order they are read in
+- [x] On mapped properties and list members, each count must be a literal with an integer lexical form and a value from zero through `Number.MAX_SAFE_INTEGER`. The mapper checks the text regardless of datatype. It accepts `"2"^^xsd:string` and rejects `2.0` and `2e0`
+- [x] Each count accepts one distinct RDF term. Repeating the same triple has no effect. Both `sh:maxCount 1, 2` and `sh:maxCount 1, "many"` fail during compilation in either order
 
 ### Logical (§4.6)
 
 - [x] `sh:or` of shapes, datatypes, or both
 - [x] `sh:xone` maps to a union with the same member selection as `sh:or`
-- [x] Union precedence. A datatype, enumerated value or target class is matched before a list, an IRI, a targetless shape and `Term`, whatever the order of the members
+- [x] Union selection tries an exact datatype, enumerated value or direct target class first. Then come inherited classes, lists, node kinds, targetless shapes and finally `Term`. Declaration order breaks ties. A failure in the selected member fails the root
 - [x] A member of `sh:or` that is a list
 - [ ] `sh:and`
 
@@ -122,22 +124,30 @@ to choose a representation without testing full conformance.
 ## Mapper and tooling
 
 - [x] `initialize`, `openProject`, `transform`, `closeProject`
-- [x] UTF-8 and UTF-16 position encodings
+- [x] UTF-16 positions when offered, otherwise UTF-8 if offered. An empty or unsupported set of encodings gives JSON-RPC error `-32602`
+- [x] The server distinguishes unknown methods (`-32601`), invalid parameters it reads (`-32602`) and unexpected transform failures (`-32603`). It accepts subsequent requests after these errors
+- [ ] Recovery from invalid JSON or missing `Content-Length`. Either can terminate the server
 - [x] Turtle syntax errors as diagnostics at the offending token
-- [x] A count that is not one as a diagnostic at its value, and as a `SchemaError` when the loader imports the file. A value with no token of its own, such as a list, is reported at its property shape
+- [x] Invalid counts produce a `shacl2` diagnostic during type checking and a `SchemaError` on import. A value with no token of its own, such as a list, is reported at its property shape when available
+- [x] Source ranges cover multiline literals, individual list members and the first occurrence of a repeated triple
 - [ ] A labelled blank node has no position. A property shape written as one sorts after the others, and an error in it that has no other place is reported at the start of the file
 - [x] Type errors in the generated module reported at the Turtle position, tested against `tsc`
 - [x] Span mappings for shape and property names
 - [x] Go-to-definition and hover, tested against `tsc --lsp`
-- [x] Node loader (`--import shacl-content-mapper/register`)
+- [x] Node loader (`--import shacl-content-mapper/register`). Node 26.5 warns that `module.register()` is deprecated (`DEP0205`)
 - [ ] Rename (excluded on purpose)
 - [ ] Navigation into properties of inline shapes (mapped, untested)
 - [ ] Mapper options from `tsconfig.json`
 - [ ] `dynamicConfig` and `watchedFiles`
 - [ ] A bundler plugin
-- [x] Eager snapshots with shared objects and per-call failure caching
-- [x] `safeFrom()` and `safeAll()` return mapping errors as data
-- [x] JSON that ends at a cycle and names a named node instead of writing its shape inside itself
 - [ ] An editor extension that hands `.ttl` files to the TypeScript language server
+- [ ] Arbitrarily deep shape nesting. Model construction is recursive and can exhaust the JavaScript stack
 
-See [plan.md](plan.md) for the mapping features planned next.
+## Runtime
+
+- [x] Eager snapshots with shared objects and per-call failure caching. The mapping queue handles deep chains of data nodes
+- [x] `from()` and `all()` throw on the first failure. `safeFrom()` returns a nonempty error tuple on failure and `safeAll()` returns one error per failed root alongside successful values
+- [x] JSON stops at cycles and shortens named nodes when their shape repeats. See the [serialization rules](../README.md#shapes)
+- [ ] Serialization of arbitrarily deep blank-node chains. `toJSON` recurses and dense graphs of blank nodes can produce large output
+
+The [ORG website migration](plan.md#phase-2-org-website-migration) is next.

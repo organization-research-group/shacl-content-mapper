@@ -21,15 +21,25 @@ the compiler is beside it in `compile/`.
   module with mappings back to the Turtle source.
 - **Execution.** `register.ts` installs `loader.ts`. The loader uses the same model builders.
   The resulting JavaScript module embeds the model and calls `instantiate`
-  from `runtime.ts`, which exports by name what `runtime/` holds. Keep the runtime
-  independent of the Turtle parser and compiler. The lint rules in `eslint.config.js`
-  hold it to that.
+  from `runtime.ts`, the public API. Find the four methods in `runtime/shape.ts`, object
+  construction in `runtime/mapping.ts` and union selection in `runtime/unions.ts`.
+
+Only `compile/` imports `n3`. Keep the runtime and shared modules independent of
+`compile/`. Within `src/`, import implementation modules directly by relative
+path. ESLint checks static imports, including imports of entry points and package
+self-imports. Keep the same boundaries for dynamic imports.
 
 The [README](README.md#layout) has the whole tree and an order to read it in.
 
 When a mapping rule changes, trace it from the model through both paths. Test the inferred
 type and the returned value or `ShapeError`. The consumers in `test/acceptance/` exercise
 both paths through the built package.
+
+Keep file errors separate from data errors. Invalid Turtle and unusable count declarations
+produce compiler diagnostics and fail at import. A mapped value that fails its shape
+produces a `ShapeError`. When changing N3.js or `compile/turtle.ts`, check source spans
+as well as generated text. The token order matters for quoted list members and multiline
+literals. See `test/turtle.test.ts` and `test/emit.test.ts`.
 
 ## Express invariants in types
 
@@ -50,6 +60,7 @@ Before each commit, run these commands from the repository root and fix any fail
 
 ```sh
 npm run lint
+git ls-files -z | xargs -0 node_modules/.bin/prettier --check --ignore-unknown
 node_modules/.bin/tsc
 npm test
 npm run typecheck

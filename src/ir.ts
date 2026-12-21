@@ -156,3 +156,16 @@ export const IDENTIFIER = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 export function shapeNamed(model: Model, name: ShapeName): NamedShape {
   return model.shapes[name] as NamedShape;
 }
+
+/**
+ * The shape that describes the nodes of a `shape` or `inline` value type,
+ * and its name. A blank-node shape has none, so its name is `null`.
+ */
+export function shapeOf(
+  model: Model,
+  type: Extract<ValueType, { kind: "shape" | "inline" }>,
+): { shape: Shape; name: ShapeName | null } {
+  return type.kind === "shape"
+    ? { shape: shapeNamed(model, type.name), name: type.name }
+    : { shape: type.shape, name: null };
+}

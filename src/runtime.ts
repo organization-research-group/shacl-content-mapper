@@ -9,7 +9,7 @@
 // types cannot express (sh:pattern, ranges, SPARQL) are not checked.
 
 import type { BlankNode, DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
-import { booleanOf, IDENTIFIER, numberOf, shapeNamed } from "./ir.ts";
+import { booleanOf, IDENTIFIER, numberOf, shapeOf } from "./ir.ts";
 import type {
   Bounds,
   EnumValue,
@@ -348,7 +348,7 @@ class Mapping {
 
   private convert(term: Term, type: ValueType, place: Place): unknown {
     const fail: Fail = (reason) => this.fail(place, reason);
-    const mismatch = () => fail(`${describeTerm(term)} is not ${this.expected(type)}`);
+    const mismatch = () => fail(`${describeTerm(term)} is not ${expected(this.model, type)}`);
     switch (type.kind) {
       case "literal":
         if (term.termType !== "Literal" || term.datatype.value !== type.datatype) return mismatch();
@@ -370,11 +370,11 @@ class Mapping {
           : term.value;
       }
       case "shape":
+      case "inline": {
         if (!isNode(term)) return mismatch();
-        return this.object(shapeNamed(this.model, type.name), type.name, term, place);
-      case "inline":
-        if (!isNode(term)) return mismatch();
-        return this.object(type.shape, null, term, place);
+        const { shape, name } = shapeOf(this.model, type);
+        return this.object(shape, name, term, place);
+      }
       case "undescribed":
         // Nothing says what the value should be, so no term fits.
         return mismatch();
@@ -394,84 +394,87 @@ class Mapping {
       }
       case "union": {
         // The choice is not gone back on: a value that then does not fit the member fails.
-        const chosen = this.choose(term, type.members);
+        const chosen = choose(this.model, this.dataset, term, type.members);
         if (!chosen) return mismatch();
         return this.convert(term, chosen.member, place);
       }
     }
   }
+}
 
-  /** The union member with the closest claim to a term, and of several as close, the first. */
-  private choose(
-    term: Term,
-    members: readonly ValueType[],
-  ): { member: ValueType; fit: Fit } | undefined {
-    let chosen: { member: ValueType; fit: Fit } | undefined;
-    for (const member of members) {
-      const fit = this.fit(term, member);
-      if (fit && (!chosen || FITS.indexOf(fit) < FITS.indexOf(chosen.fit)))
-        chosen = { member, fit };
-    }
-    return chosen;
+/** The union member with the closest claim to a term, and of several as close, the first. */
+function choose(
+  model: Model,
+  dataset: DatasetCore,
+  term: Term,
+  members: readonly ValueType[],
+): { member: ValueType; fit: Fit } | undefined {
+  let chosen: { member: ValueType; fit: Fit } | undefined;
+  for (const member of members) {
+    const claim = fit(model, dataset, term, member);
+    if (claim && (!chosen || FITS.indexOf(claim) < FITS.indexOf(chosen.fit)))
+      chosen = { member, fit: claim };
   }
+  return chosen;
+}
 
-  /**
-   * How a union member claims a term, if it does, judged without reading the
-   * term's properties. Shapes are told apart by target class, the only cheap
-   * signal. A shape without one claims any node.
-   */
-  private fit(term: Term, type: ValueType): Fit | undefined {
-    const when = (claims: boolean, fit: Fit) => (claims ? fit : undefined);
-    switch (type.kind) {
-      case "literal":
-        return when(term.termType === "Literal" && term.datatype.value === type.datatype, "exact");
-      case "nodeKind":
-        return when(isOfKind(term, type.of), "kind");
-      case "only":
-        return isOfKind(term, type.of) ? this.fit(term, type.value) : undefined;
-      case "term":
-        return "anything";
-      case "enum":
-        return when(
-          type.values.some((value) => sameTerm(term, value)),
-          "exact",
-        );
-      case "list":
-        return when(isNil(term) || follow(this.dataset, FIRST, [term]).length > 0, "list");
-      case "union":
-        return this.choose(term, type.members)?.fit;
-      case "shape":
-        return targetFit(term, shapeNamed(this.model, type.name), this.dataset);
-      case "inline":
-        return targetFit(term, type.shape, this.dataset);
-      case "undescribed":
-        return undefined;
-    }
+/**
+ * How a union member claims a term, if it does, judged without reading the
+ * term's properties. Shapes are told apart by target class, the only cheap
+ * signal. A shape without one claims any node.
+ */
+function fit(model: Model, dataset: DatasetCore, term: Term, type: ValueType): Fit | undefined {
+  const when = (claims: boolean, fit: Fit) => (claims ? fit : undefined);
+  switch (type.kind) {
+    case "literal":
+      return when(term.termType === "Literal" && term.datatype.value === type.datatype, "exact");
+    case "nodeKind":
+      return when(isOfKind(term, type.of), "kind");
+    case "only":
+      return isOfKind(term, type.of) ? fit(model, dataset, term, type.value) : undefined;
+    case "term":
+      return "anything";
+    case "enum":
+      return when(
+        type.values.some((value) => sameTerm(term, value)),
+        "exact",
+      );
+    case "list":
+      return when(isNil(term) || follow(dataset, FIRST, [term]).length > 0, "list");
+    case "union":
+      return choose(model, dataset, term, type.members)?.fit;
+    case "shape":
+    case "inline":
+      return targetFit(term, shapeOf(model, type).shape, dataset);
+    case "undescribed":
+      return undefined;
   }
+}
 
-  private expected(type: ValueType): string {
-    switch (type.kind) {
-      case "literal":
-        return `a literal of datatype <${type.datatype}>`;
-      case "nodeKind":
-        return describeKinds(type.of);
-      case "only":
-        return `${describeKinds(type.of)} that is ${this.expected(type.value)}`;
-      case "term":
-        return "a term";
-      case "enum":
-        return `one of ${type.values.map((value) => JSON.stringify(value.value)).join(", ")}`;
-      case "list":
-        return `an RDF list of ${this.expected(type.member)}`;
-      case "union":
-        return type.members.map((member) => this.expected(member)).join(", or ");
-      case "shape":
-        return `a node for ${type.name}${describeTargets(shapeNamed(this.model, type.name))}`;
-      case "inline":
-        return `a node for an anonymous shape${describeTargets(type.shape)}`;
-      case "undescribed":
-        return `a node for <${type.iri}>, which the shapes file does not describe`;
+/** What a value of a type is, as the end of "… is not …". */
+function expected(model: Model, type: ValueType): string {
+  switch (type.kind) {
+    case "literal":
+      return `a literal of datatype <${type.datatype}>`;
+    case "nodeKind":
+      return describeKinds(type.of);
+    case "only":
+      return `${describeKinds(type.of)} that is ${expected(model, type.value)}`;
+    case "term":
+      return "a term";
+    case "enum":
+      return `one of ${type.values.map((value) => JSON.stringify(value.value)).join(", ")}`;
+    case "list":
+      return `an RDF list of ${expected(model, type.member)}`;
+    case "union":
+      return type.members.map((member) => expected(model, member)).join(", or ");
+    case "shape":
+    case "inline": {
+      const { shape, name } = shapeOf(model, type);
+      return `a node for ${name ?? "an anonymous shape"}${describeTargets(shape)}`;
     }
+    case "undescribed":
+      return `a node for <${type.iri}>, which the shapes file does not describe`;
   }
 }
 

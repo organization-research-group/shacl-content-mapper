@@ -11,6 +11,7 @@
 import type { BlankNode, DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
 import { numberOf, shapeNamed } from "./ir.ts";
 import type {
+  Bounds,
   EnumValue,
   Model,
   NamedShape,
@@ -331,20 +332,18 @@ class Mapping {
 
   private read({ path, cardinality, value }: Property, place: Place): unknown {
     const terms = follow(this.dataset, path, [place.entry.object.$node], false);
-    const expect = (min: number, max: number) => {
-      if (terms.length < min || terms.length > max)
-        this.fail(place, `expected ${describeCount(min, max)}, found ${terms.length}`);
-    };
+    const expect = (bounds: Bounds) =>
+      checkCount(terms.length, bounds, "value", (reason) => this.fail(place, reason));
     const values = () => terms.map((term) => this.convert(term, value, place));
     switch (cardinality.kind) {
       case "one":
-        expect(1, 1);
+        expect({ min: 1, max: 1 });
         return values()[0];
       case "optional":
-        expect(0, 1);
+        expect({ min: 0, max: 1 });
         return values()[0];
       case "many":
-        expect(cardinality.min, cardinality.max ?? Infinity);
+        expect(cardinality);
         return Object.freeze(values());
     }
   }
@@ -401,11 +400,7 @@ class Mapping {
         }
         // SHACL counts value nodes, which are a set: a member that is repeated is one.
         const distinct = new Set(members.map(termKey)).size;
-        const max = type.max ?? Infinity;
-        if (distinct < type.min || distinct > max)
-          fail(
-            `expected ${describeCount(type.min, max, "distinct list member")}, found ${distinct}`,
-          );
+        checkCount(distinct, type, "distinct list member", fail);
         return Object.freeze(
           members.map((member, position) =>
             this.convert(member, type.member, {
@@ -686,13 +681,18 @@ function sameTerm(term: Term, value: EnumValue): boolean {
   );
 }
 
-function describeCount(min: number, max: number, of = "value"): string {
-  if (min === max) return `exactly ${min} ${of}(s)`;
-  return max === Infinity
-    ? `at least ${min} ${of}(s)`
-    : min === 0
-      ? `at most ${max} ${of}(s)`
-      : `${min} to ${max} ${of}s`;
+/** Stops the mapping unless what was found is within the bounds. `of` names what was counted. */
+function checkCount(found: number, { min, max }: Bounds, of: string, fail: Fail): void {
+  if (found >= min && found <= (max ?? Infinity)) return;
+  const expected =
+    min === max
+      ? `exactly ${min} ${of}(s)`
+      : max === null
+        ? `at least ${min} ${of}(s)`
+        : min === 0
+          ? `at most ${max} ${of}(s)`
+          : `${min} to ${max} ${of}s`;
+  fail(`expected ${expected}, found ${found}`);
 }
 
 function describeTerm(term: Term): string {

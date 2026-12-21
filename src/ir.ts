@@ -74,8 +74,8 @@ export type ValueType =
    * describe. `name` is what the shape would have been exported as.
    */
   | { kind: "undescribed"; iri: string; name: string; source?: Range }
-  /** An `rdf:List`, read in order. `min` and `max` bound how many distinct members it has. */
-  | { kind: "list"; member: ValueType; min: number; max: number | null }
+  /** An `rdf:List`, read in order. The bounds are on how many distinct members it has. */
+  | ({ kind: "list"; member: ValueType } & Bounds)
   /** `sh:or`, `sh:xone` */
   | { kind: "union"; members: ValueType[] }
   /** `sh:in` */
@@ -89,12 +89,19 @@ export type Path =
   | { kind: "alternative"; paths: Path[] }
   | { kind: "zeroOrMore" | "oneOrMore" | "zeroOrOne"; path: Path };
 
+/** How many values there may be: `sh:minCount` and `sh:maxCount`. */
+export interface Bounds {
+  min: number;
+  /** `null` where there is no maximum. */
+  max: number | null;
+}
+
 export type Cardinality =
   /** `sh:minCount 1`, `sh:maxCount 1` */
   | { kind: "one" }
   /** `sh:maxCount 1` */
   | { kind: "optional" }
-  | { kind: "many"; min: number; max: number | null };
+  | ({ kind: "many" } & Bounds);
 
 export interface Property {
   name: string;

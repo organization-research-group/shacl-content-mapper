@@ -3,6 +3,7 @@
 import { DataFactory } from "n3";
 import type { Term } from "@rdfjs/types";
 import type {
+  Bounds,
   Cardinality,
   EnumValue,
   Model,
@@ -126,10 +127,13 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       (each) => !["true", "1"].includes(object(each, SH + "deactivated")?.value ?? ""),
     );
   /** How many values a property shape allows. */
-  const counts = (node: Term) => ({
-    min: Number(object(node, SH + "minCount")?.value ?? 0),
-    max: Number(object(node, SH + "maxCount")?.value ?? Infinity),
-  });
+  const counts = (node: Term): Bounds => {
+    const max = Number(object(node, SH + "maxCount")?.value ?? Infinity);
+    return {
+      min: Number(object(node, SH + "minCount")?.value ?? 0),
+      max: Number.isFinite(max) ? max : null,
+    };
+  };
   /** The values of a constraint that count. */
   const values = (node: Term, predicate: string) =>
     predicate === SH + "property" ? properties(node) : objects(node, predicate);
@@ -349,9 +353,8 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     switch (by) {
       case "members": {
         const member = described(constraint, OF_PROPERTY);
-        const { min, max } = counts(constraint);
         return {
-          type: { kind: "list", member: member.type, min, max: Number.isFinite(max) ? max : null },
+          type: { kind: "list", member: member.type, ...counts(constraint) },
           omitted: member.omitted,
         };
       }
@@ -483,14 +486,10 @@ const exactly = (type: ValueType): Described => ({ type, omitted: [] });
 /** Stands among the omitted constraints for one that contains itself. */
 const RECURSIVE = "a constraint that refers to itself";
 
-function cardinality({ min, max }: { min: number; max: number }): Cardinality {
-  if (max === 1)
-    return min === 1
-      ? { kind: "one" }
-      : min === 0
-        ? { kind: "optional" }
-        : { kind: "many", min, max };
-  return { kind: "many", min, max: Number.isFinite(max) ? max : null };
+function cardinality(bounds: Bounds): Cardinality {
+  if (bounds.max === 1 && bounds.min === 1) return { kind: "one" };
+  if (bounds.max === 1 && bounds.min === 0) return { kind: "optional" };
+  return { kind: "many", ...bounds };
 }
 
 const samePath = (a: Path | undefined, b: Path) => JSON.stringify(a) === JSON.stringify(b);

@@ -4,7 +4,7 @@
 // has a counterpart there, and both are exhaustive over the same union, so
 // adding a case to the model breaks the build until both handle it.
 
-import { booleanOf, IDENTIFIER, numberOf } from "./ir.ts";
+import { booleanOf, IDENTIFIER, numberOf } from "../ir.ts";
 import type {
   EnumValue,
   Model,
@@ -15,8 +15,8 @@ import type {
   Representation,
   Shape,
   ValueType,
-} from "./ir.ts";
-import { SpanMapFeature, SpanMapKind, type SpanMapSegment } from "./protocol.ts";
+} from "../ir.ts";
+import { SpanMapFeature, SpanMapKind, type SpanMapSegment } from "../protocol.ts";
 
 /** Import specifier of the runtime types, as seen from the importing project. */
 export const RUNTIME = "shacl-content-mapper/runtime";

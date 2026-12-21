@@ -2,7 +2,7 @@
 
 import { DataFactory } from "n3";
 import type { Term } from "@rdfjs/types";
-import { booleanOf, numberOf } from "./ir.ts";
+import { booleanOf, numberOf } from "../ir.ts";
 import type {
   Bounds,
   Cardinality,
@@ -17,7 +17,7 @@ import type {
   Shape,
   ShapeName,
   ValueType,
-} from "./ir.ts";
+} from "../ir.ts";
 import type { ParsedTurtle } from "./turtle.ts";
 
 const SH = "http://www.w3.org/ns/shacl#";

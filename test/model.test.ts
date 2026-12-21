@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { DataFactory } from "n3";
 import type { Property, ShapeName, ValueType } from "../src/ir.ts";
-import { buildModel, SchemaError } from "../src/model.ts";
-import type { ParsedTurtle } from "../src/turtle.ts";
+import { buildModel, SchemaError } from "../src/compile/shacl.ts";
+import type { ParsedTurtle } from "../src/compile/turtle.ts";
 import { EX, model, parse, PREFIXES } from "./helpers.ts";
 
 const small = buildModel(

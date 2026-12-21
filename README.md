@@ -83,13 +83,15 @@ x.shapes.ttl
     │  turtle.ts            N3.js parse, with source positions
     ▼
   quads + positions
-    │  model.ts             the only code that interprets SHACL
+    │  shacl.ts             the only code that interprets SHACL
     ▼
   model (ir.ts)            plain JSON
     ├─ emit.ts             virtual .ts module + span mappings   (type checking)
     └─ runtime.ts          objects over an RDF/JS dataset        (execution)
 ```
 
+- `turtle.ts`, `shacl.ts`, `emit.ts` and `transform.ts` are the
+  compiler, in `src/compile/`. The rest are in `src/`.
 - `server.ts` is the mapper process `tsc` starts.
 - `loader.ts` and `register.ts` are Node module hooks. A mapper only covers
   type checking, so something else has to provide the value at runtime.

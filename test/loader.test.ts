@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { load } from "../src/loader.ts";
-import { SchemaError } from "../src/model.ts";
+import { SchemaError } from "../src/compile/shacl.ts";
 import { ShapeError } from "../src/runtime.ts";
-import { shapesModuleSource } from "../src/transform.ts";
+import { shapesModuleSource } from "../src/compile/transform.ts";
 import { data, PREFIXES } from "./helpers.ts";
 
 const shapes = readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8");

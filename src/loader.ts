@@ -4,7 +4,7 @@
 import { readFile } from "node:fs/promises";
 import type { LoadHook } from "node:module";
 import { fileURLToPath } from "node:url";
-import { isShapesFile, shapesModuleSource } from "./transform.ts";
+import { isShapesFile, shapesModuleSource } from "./compile/transform.ts";
 
 // Resolved from here, so the importing project need not resolve it itself.
 const runtime = new URL(

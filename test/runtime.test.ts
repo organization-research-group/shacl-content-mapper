@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Parser, Store } from "n3";
-import { buildModel } from "../src/model.ts";
+import { buildModel } from "../src/compile/shacl.ts";
 import { instantiate, ShapeError } from "../src/runtime.ts";
 import { data, EX, parse, shapes } from "./helpers.ts";
 

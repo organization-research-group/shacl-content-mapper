@@ -2,9 +2,9 @@
 // or the source of an ES module (for the runtime).
 
 import { emitTypes, type Emitted } from "./emit.ts";
-import type { Range } from "./ir.ts";
-import { buildModel, SchemaError } from "./model.ts";
-import type { PositionEncoding, TransformResult } from "./protocol.ts";
+import type { Range } from "../ir.ts";
+import { buildModel, SchemaError } from "./shacl.ts";
+import type { PositionEncoding, TransformResult } from "../protocol.ts";
 import { parseTurtle, type ParsedTurtle } from "./turtle.ts";
 
 /** Whether a file is one that the mapper claims, by extension. Keep in sync with package.json. */

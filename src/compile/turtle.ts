@@ -15,7 +15,7 @@ import type {
   Quad_Subject,
   Term,
 } from "@rdfjs/types";
-import type { Range } from "./ir.ts";
+import type { Range } from "../ir.ts";
 
 export interface TurtleError {
   message: string;

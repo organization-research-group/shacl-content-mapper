@@ -8,9 +8,9 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { Parser, Store } from "n3";
 import type { Model } from "../src/ir.ts";
-import { buildModel } from "../src/model.ts";
+import { buildModel } from "../src/compile/shacl.ts";
 import { instantiate, type Shape } from "../src/runtime.ts";
-import { parseTurtle, type ParsedTurtle } from "../src/turtle.ts";
+import { parseTurtle, type ParsedTurtle } from "../src/compile/turtle.ts";
 
 export const EX = "http://example.org/";
 

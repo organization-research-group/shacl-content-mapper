@@ -9,7 +9,7 @@ import type {
   PositionEncoding,
   TransformParams,
 } from "./protocol.ts";
-import { isShapesFile, transformShapes } from "./transform.ts";
+import { isShapesFile, transformShapes } from "./compile/transform.ts";
 
 interface Request {
   id: string | number;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { transformShapes } from "../src/transform.ts";
+import { transformShapes } from "../src/compile/transform.ts";
 import { PREFIXES } from "./helpers.ts";
 
 /** What the shapes in a snippet become. A test that checks offsets passes its whole source to `transformShapes`. */

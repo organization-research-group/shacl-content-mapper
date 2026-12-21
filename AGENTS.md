@@ -12,10 +12,11 @@ conformance. Leave whole-graph validation and SHACL-SPARQL to a separate validat
 ## Architecture
 
 Start with `src/ir.ts`. Its JSON model records the decisions that generated types and
-runtime values must agree on. Both import paths use `transform.ts`.
+runtime values must agree on. Both import paths use `compile/transform.ts`, and the rest of
+the compiler is beside it in `compile/`.
 
 - **Type checking.** TypeScript starts `server.ts`. The transform parses Turtle with source
-  positions in `turtle.ts`. For shapes, `model.ts` interprets SHACL and `emit.ts` writes a
+  positions in `turtle.ts`. For shapes, `shacl.ts` interprets SHACL and `emit.ts` writes a
   virtual TypeScript module with mappings back to the Turtle source.
 - **Execution.** `register.ts` installs `loader.ts`. The loader uses the same model builders.
   The resulting JavaScript module embeds the model and calls `instantiate`

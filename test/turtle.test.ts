@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DataFactory } from "n3";
-import { parseTurtle } from "../src/turtle.ts";
+import { parseTurtle } from "../src/compile/turtle.ts";
 import { EX, parse } from "./helpers.ts";
 
 const { namedNode } = DataFactory;

@@ -5,10 +5,10 @@
 > representation. Follow SHACL semantics wherever possible and document
 > any differences. Mapping success makes no claim about SHACL conformance.
 
-Today the prototype checks properties on read. Step 1 moves those checks
-to the point where RDF enters the application. Whole-graph validation and
-SHACL-SPARQL stay outside the library. Keep the mapper independent of any
-validation engine.
+The checks are made where RDF enters the application: `from`, `all`,
+`safeFrom` and `safeAll` map a node in full. The rest of step 1 is still
+to do. Whole-graph validation and SHACL-SPARQL stay outside the library.
+Keep the mapper independent of any validation engine.
 
 See the [README comparison](../README.md#mapping-and-shacl-validation) and
 [current coverage](coverage.md). Work through these steps in order, one

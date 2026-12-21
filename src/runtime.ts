@@ -85,7 +85,9 @@ export class ShapeError extends Error implements Cause {
     // What is wrong is said from the node that has the value, then from the root where that is another.
     const own = path.slice(path.map((segment) => typeof segment).lastIndexOf("string"));
     const from =
-      own.length < path.length ? ` (${pathText(path).slice(1)} of ${describeTerm(root)})` : "";
+      own.length < path.length
+        ? ` (${pathText(path).replace(/^\./, "")} of ${describeTerm(root)})`
+        : "";
     super(
       `${shape ?? "(anonymous shape)"}${pathText(own)} of ${describeTerm(node)}: ${reason}${from}`,
     );

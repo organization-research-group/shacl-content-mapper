@@ -122,6 +122,20 @@ test("a ShapeError says which node was asked for, and where the value that does 
     path: ["maker", "ex:alias"],
     message: `MakerShape["ex:alias"] of <${EX}m>: "1"^^<http://www.w3.org/2001/XMLSchema#integer> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#string> (maker["ex:alias"] of <${EX}w>)`,
   });
+  // A path may start with such a property.
+  const [ada, bo] = data(`ex:ada ex:knows ex:bo .`)
+    .getQuads(null, null, null, null)
+    .flatMap((quad) => [quad.subject, quad.object]);
+  assert.ok(ada && bo);
+  assert.equal(
+    new ShapeError(ada, {
+      node: bo,
+      shape: "MakerShape",
+      path: ["ex:knows", "fullName"],
+      reason: "none",
+    }).message,
+    `MakerShape.fullName of <${EX}bo>: none (["ex:knows"].fullName of <${EX}ada>)`,
+  );
   // A blank-node shape has no name.
   assert.partialDeepStrictEqual(failure(`ex:w ex:origin [] .`), {
     node: "_:",

@@ -275,6 +275,11 @@ test("a count that is not one becomes a diagnostic at its value", () => {
       .toString("utf8"),
     `"one"`,
   );
+
+  // A list has no token of its own. The diagnostic is at the property shape, not the top of the file.
+  const [atShape] = transformShapes(source.replace(`"one"`, "( 1 )")).diagnostics!;
+  assert.equal(atShape!.messageText, "sh:maxCount is a list, not a non-negative integer (line 4)");
+  assert.equal(source.slice(atShape!.start, atShape!.start + atShape!.length), "[");
 });
 
 test("offsets are converted when the host asks for UTF-8", () => {

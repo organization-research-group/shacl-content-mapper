@@ -119,6 +119,54 @@ test("a count has one value, and two are refused whichever is written first", ()
   assert.deepEqual(twice?.cardinality, { kind: "one" });
 });
 
+test("a count that is not written as one term is named by what it is, at the nearest place known", () => {
+  const refusal = (body: string) => {
+    const text = PREFIXES + body;
+    try {
+      buildModel(parse(text));
+    } catch (error) {
+      assert.ok(error instanceof SchemaError, String(error));
+      return [error.message, error.range && text.slice(error.range.start, error.range.end)];
+    }
+    assert.fail(`${body} was taken`);
+  };
+  const inline = (value: string) =>
+    refusal(`ex:S a sh:NodeShape ;\n  sh:property [ sh:path ex:p ; sh:maxCount ${value} ] .`);
+  // A blank node written in brackets is where its bracket is.
+  assert.deepEqual(inline("[ ex:n 1 ]"), [
+    "sh:maxCount is a blank node, not a non-negative integer (line 7)",
+    "[",
+  ]);
+  // Nothing else here is located itself, so the property shape is pointed at. The
+  // labels that the parser gives blank nodes are not part of the file.
+  const shape = "[";
+  assert.deepEqual(inline("( 1 )"), [
+    "sh:maxCount is a list, not a non-negative integer (line 7)",
+    shape,
+  ]);
+  assert.deepEqual(inline("()"), [
+    "sh:maxCount is an empty list, not a non-negative integer (line 7)",
+    shape,
+  ]);
+  assert.deepEqual(inline("_:b"), [
+    "sh:maxCount is a blank node, not a non-negative integer (line 7)",
+    shape,
+  ]);
+  assert.deepEqual(inline("1, ( 2 )"), [
+    "sh:maxCount has 2 values, and can have one (line 7)",
+    shape,
+  ]);
+  assert.deepEqual(
+    refusal(`ex:S a sh:NodeShape ; sh:property ex:P .\nex:P sh:path ex:p ;\n  sh:minCount ( 1 ) .`),
+    ["sh:minCount is a list, not a non-negative integer (line 7)", "ex:P"],
+  );
+  // A property shape that is a labelled blank node has no place of its own.
+  assert.deepEqual(
+    refusal(`ex:S a sh:NodeShape ; sh:property _:p .\n_:p sh:path ex:p ; sh:minCount ( 1 ) .`),
+    ["sh:minCount is a list, not a non-negative integer", undefined],
+  );
+});
+
 test("value constraints decide the value type", () => {
   const XSD = "http://www.w3.org/2001/XMLSchema#";
   assert.deepEqual(property("label").value, {

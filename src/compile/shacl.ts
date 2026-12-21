@@ -167,16 +167,26 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       .sort((a, b) => position(a.range) - position(b.range));
     if (!value) return undefined;
     const [second] = others;
+    // A value that is not located itself is reported at the property shape.
+    const at = (found: typeof value) => found.range ?? nodeRange(node);
     if (second)
-      throw refused(`sh:${local} has ${others.length + 1} values, and can have one`, second.range);
-    const number =
-      value.value.termType === "Literal" ? numberOf(value.value.value, "integer") : undefined;
+      throw refused(`sh:${local} has ${others.length + 1} values, and can have one`, at(second));
+    const { value: term, range } = value;
+    const number = term.termType === "Literal" ? numberOf(term.value, "integer") : undefined;
     if (number !== undefined && number >= 0 && Number.isSafeInteger(number)) return number;
-    const written = value.range ? content.slice(value.range.start, value.range.end) : undefined;
+    const kind = unwritten(term);
+    const written = range ? content.slice(range.start, range.end) : term.value;
     throw refused(
-      `sh:${local} ${written ?? value.value.value} is not a non-negative integer`,
-      value.range,
+      kind
+        ? `sh:${local} is ${kind}, not a non-negative integer`
+        : `sh:${local} ${written} is not a non-negative integer`,
+      at(value),
     );
+  }
+  /** What a term is, if it is not written as one token. The label of a blank node is the parser's and not in the file. */
+  function unwritten(term: Term): string | undefined {
+    if (term.termType === "BlankNode") return has(term, RDF + "first") ? "a list" : "a blank node";
+    if (term.termType === "NamedNode" && term.value === RDF + "nil") return "an empty list";
   }
   /** What is wrong with the shapes at `range`. */
   function refused(message: string, range: Range | undefined): SchemaError {

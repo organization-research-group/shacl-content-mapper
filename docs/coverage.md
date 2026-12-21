@@ -124,7 +124,8 @@ to choose a representation without testing full conformance.
 - [x] `initialize`, `openProject`, `transform`, `closeProject`
 - [x] UTF-8 and UTF-16 position encodings
 - [x] Turtle syntax errors as diagnostics at the offending token
-- [x] A count that is not one as a diagnostic at its value, and as a `SchemaError` when the loader imports the file
+- [x] A count that is not one as a diagnostic at its value, and as a `SchemaError` when the loader imports the file. A value with no token of its own, such as a list, is reported at its property shape
+- [ ] A labelled blank node has no position. A property shape written as one sorts after the others, and an error in it that has no other place is reported at the start of the file
 - [x] Type errors in the generated module reported at the Turtle position, tested against `tsc`
 - [x] Span mappings for shape and property names
 - [x] Go-to-definition and hover, tested against `tsc --lsp`

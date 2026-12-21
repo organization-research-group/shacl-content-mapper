@@ -42,3 +42,19 @@ test("a list with a required member has a first one, with no check for undefined
   assert.ok(!empty.success);
   assert.match(empty.errors[0].reason, /at least 1 distinct list member/);
 });
+
+test("a value typed by its node kind is told apart before it is used", () => {
+  const note = (turtle: string): string | undefined => {
+    const { note } = OrderShape.from(data(`ex:o ex:lines ( "bolt" ) ${turtle} .`), `${EX}o`);
+    // An IRI is a string. A literal is the RDF/JS term.
+    return typeof note === "string" ? `<${note}>` : note?.value;
+  };
+  assert.deepEqual(
+    [note(`; ex:note ex:n`), note(`; ex:note "fragile"`), note("")],
+    [`<${EX}n>`, "fragile", undefined],
+  );
+  assert.throws(
+    () => note(`; ex:note []`),
+    /OrderShape\.note of <.*o>: .* is not an IRI or a literal$/,
+  );
+});

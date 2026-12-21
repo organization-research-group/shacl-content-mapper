@@ -708,14 +708,65 @@ test("a union takes the member with the closest claim to a value, wherever it is
   );
 });
 
-test("sh:nodeKind sh:IRI beside sh:node or sh:or rejects a blank node", () => {
+test("sh:nodeKind alone gives the term: an IRI as a string, a blank node or literal as it is", () => {
+  const kinds = [
+    "IRI",
+    "BlankNode",
+    "Literal",
+    "BlankNodeOrIRI",
+    "IRIOrLiteral",
+    "BlankNodeOrLiteral",
+  ];
+  const parsedKinds = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+    ex:Thing a sh:NodeShape ;
+      sh:property ${kinds.map((kind) => `[ sh:path ex:${kind} ; sh:name "${kind.toLowerCase()}" ; sh:maxCount 1 ; sh:nodeKind sh:${kind} ]`)} .`);
+  assert.ok(parsedKinds.ok);
+  const { Thing } = instantiate(buildModel(parsedKinds.turtle));
+  assert.ok(Thing);
+  /** What each kind of property makes of a term, or that it does not take it. */
+  const read = (term: string) =>
+    kinds.map((kind) => {
+      const result = Thing.safeFrom(data(`ex:t ex:${kind} ${term} .`), `${EX}t`) as any;
+      if (!result.success) return result.errors[0].reason.replace(/^.* is not /, "not ");
+      const value = result.value[kind.toLowerCase()];
+      return typeof value === "string" ? value : value.termType;
+    });
+  assert.deepEqual(read("ex:a"), [
+    `${EX}a`,
+    "not a blank node",
+    "not a literal",
+    `${EX}a`,
+    `${EX}a`,
+    "not a blank node or a literal",
+  ]);
+  assert.deepEqual(read("[]"), [
+    "not an IRI",
+    "BlankNode",
+    "not a literal",
+    "BlankNode",
+    "not an IRI or a literal",
+    "BlankNode",
+  ]);
+  assert.deepEqual(read('"a"'), [
+    "not an IRI",
+    "not a blank node",
+    "Literal",
+    "not an IRI or a blank node",
+    "Literal",
+    "Literal",
+  ]);
+});
+
+test("sh:nodeKind beside sh:node or sh:or rejects a term of another kind", () => {
   const kinds = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
     ex:Book a sh:NodeShape ; sh:targetClass ex:BookClass ;
       sh:property [ sh:path ex:author ; sh:node ex:Person ; sh:nodeKind sh:IRI ] ;
       sh:property [ sh:path ex:publisher ; sh:or ( ex:Press ex:Person ) ; sh:nodeKind sh:IRI ] ;
       sh:property [ sh:path ex:about ; sh:or ( [ sh:node ex:Person ; sh:nodeKind sh:IRI ] ex:Press ) ] ;
-      sh:property [ sh:path ex:reviewer ; sh:node ex:Person ; sh:nodeKind sh:BlankNodeOrIRI ] .
+      sh:property [ sh:path ex:reviewer ; sh:node ex:Person ; sh:nodeKind sh:BlankNodeOrIRI ] ;
+      sh:property [ sh:path ex:ghost ; sh:node ex:Person ; sh:nodeKind sh:BlankNode ] .
     ex:Person a sh:NodeShape ; sh:targetClass ex:PersonClass .
     ex:Press a sh:NodeShape ; sh:targetClass ex:PressClass .`);
   assert.ok(kinds.ok);
@@ -726,7 +777,8 @@ test("sh:nodeKind sh:IRI beside sh:node or sh:or rejects a blank node", () => {
     ex:blankAuthor ex:author [ a ex:PersonClass ] .
     ex:blankPublisher ex:publisher [ a ex:PressClass ] .
     ex:blankAbout ex:about [ a ex:PersonClass ] .
-    ex:blankReviewer ex:reviewer [ a ex:PersonClass ] .
+    ex:blankReviewer ex:reviewer [ a ex:PersonClass ] ; ex:ghost [ a ex:PersonClass ] .
+    ex:namedGhost ex:ghost ex:ada .
     ex:ada a ex:PersonClass . ex:press a ex:PressClass .`);
   const book = (node: string) => Book.from(store, EX + node) as any;
   const shapes = (values: any[]) => values.map((each) => each.$shape);
@@ -741,6 +793,8 @@ test("sh:nodeKind sh:IRI beside sh:node or sh:or rejects a blank node", () => {
     /is not an IRI that is a node for Person .*, or a node for Press/,
   );
   assert.deepEqual(shapes(book("blankReviewer").reviewer), ["Person"]);
+  assert.deepEqual(shapes(book("blankReviewer").ghost), ["Person"]);
+  assert.throws(() => book("namedGhost"), /Book\.ghost of .*: <.*ada> is not a blank node$/);
 });
 
 test("a value where the shape is not described fails the mapping", () => {

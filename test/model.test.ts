@@ -58,7 +58,7 @@ test("value constraints decide the value type", () => {
       { kind: "literal", value: "final" },
     ],
   });
-  assert.deepEqual(property("homepage").value, { kind: "iri" });
+  assert.deepEqual(property("homepage").value, { kind: "nodeKind", of: ["NamedNode"] });
 });
 
 test("shapes are referenced by name, or embedded when they are blank nodes", () => {
@@ -197,8 +197,8 @@ test("a constraint that did not decide the value type is recorded", () => {
     ["shape", ["sh:class"]],
     ["shape", ["sh:datatype", "sh:in", "sh:xone"]],
     ["list", ["sh:node"]],
-    ["iriOnly", []],
-    ["iri", []],
+    ["only", []],
+    ["nodeKind", []],
   ]);
 });
 
@@ -280,12 +280,12 @@ test("nested properties make an inline shape when nothing else decides the type"
   );
 });
 
-test("what is not read at each level is recorded: other node kinds, and counts on a member of sh:or", () => {
+test("what is not read at each level is recorded: a node kind SHACL does not have, and counts on a member of sh:or", () => {
   const { shapes } = model(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
     @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
     ex:S a sh:NodeShape ;
-      sh:property [ sh:path ex:a ; sh:nodeKind sh:Literal ; sh:minCount 1 ] ;
+      sh:property [ sh:path ex:a ; sh:nodeKind sh:Resource ; sh:minCount 1 ] ;
       sh:property [ sh:path ex:b ; sh:nodeKind sh:IRI ; sh:name "b" ; sh:description "B" ] ;
       sh:property [ sh:path ex:c ; sh:maxCount 1 ; sh:property [
         sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:name "step" ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 3 ] ] ;
@@ -294,9 +294,9 @@ test("what is not read at each level is recorded: other node kinds, and counts o
     shapes["S" as ShapeName]?.properties.map((each) => [each.value.kind, each.untyped]),
     [
       ["term", ["sh:nodeKind"]],
-      ["iri", []],
+      ["nodeKind", []],
       ["list", []],
-      ["union", ["sh:minCount", "sh:nodeKind"]],
+      ["union", ["sh:minCount"]],
     ],
   );
   // The counts on the members of a list are the list's own.
@@ -328,7 +328,37 @@ test("a deactivated property shape is left out, also where it would make a value
   );
 });
 
-test("sh:nodeKind sh:IRI beside another constraint is kept with it", () => {
+test("sh:nodeKind alone says which terms a value may be", () => {
+  const kinds = [
+    "IRI",
+    "BlankNode",
+    "Literal",
+    "BlankNodeOrIRI",
+    "IRIOrLiteral",
+    "BlankNodeOrLiteral",
+  ];
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:S a sh:NodeShape ; sh:property ${kinds.map((kind) => `[ sh:path ex:${kind} ; sh:nodeKind sh:${kind} ]`)} .`);
+  const properties = shapes["S" as ShapeName]?.properties ?? [];
+  assert.deepEqual(
+    properties.map((each) => each.value),
+    [
+      { kind: "nodeKind", of: ["NamedNode"] },
+      { kind: "nodeKind", of: ["BlankNode"] },
+      { kind: "nodeKind", of: ["Literal"] },
+      { kind: "nodeKind", of: ["NamedNode", "BlankNode"] },
+      { kind: "nodeKind", of: ["NamedNode", "Literal"] },
+      { kind: "nodeKind", of: ["BlankNode", "Literal"] },
+    ],
+  );
+  assert.deepEqual(
+    properties.flatMap((each) => each.untyped),
+    [],
+  );
+});
+
+test("sh:nodeKind beside another constraint is kept with it", () => {
   const { shapes } = model(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
     ex:S a sh:NodeShape ;
@@ -341,10 +371,14 @@ test("sh:nodeKind sh:IRI beside another constraint is kept with it", () => {
   assert.deepEqual(
     shapes["S" as ShapeName]?.properties.map((each) => each.value),
     [
-      { kind: "iriOnly", value: s },
-      { kind: "iriOnly", value: { kind: "union", members: [s, { kind: "shape", name: "T" }] } },
-      s,
-      { kind: "iri" },
+      { kind: "only", of: ["NamedNode"], value: s },
+      {
+        kind: "only",
+        of: ["NamedNode"],
+        value: { kind: "union", members: [s, { kind: "shape", name: "T" }] },
+      },
+      { kind: "only", of: ["NamedNode", "BlankNode"], value: s },
+      { kind: "nodeKind", of: ["NamedNode"] },
     ],
   );
 });

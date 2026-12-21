@@ -8,12 +8,13 @@
 // ShapeError; it never produces a value of the wrong type. Constraints that
 // types cannot express (sh:pattern, ranges, SPARQL) are not checked.
 
-import type { DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
+import type { BlankNode, DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
 import { numberOf, shapeNamed } from "./ir.ts";
 import type {
   EnumValue,
   Model,
   NamedShape,
+  NodeKind,
   Path,
   Property,
   Representation,
@@ -21,7 +22,7 @@ import type {
   ValueType,
 } from "./ir.ts";
 
-export type { Literal, Model, Term };
+export type { BlankNode, Literal, Model, Term };
 
 /** An IRI, as a string. */
 export type IRI = string;
@@ -351,11 +352,12 @@ class Mapping {
       case "literal":
         if (term.termType !== "Literal" || term.datatype.value !== type.datatype) return mismatch();
         return literalValue(term, type.as, fail);
-      case "iri":
-        if (term.termType !== "NamedNode") return mismatch();
-        return term.value;
-      case "iriOnly":
-        if (term.termType !== "NamedNode") return fail(`${describeTerm(term)} is not an IRI`);
+      case "nodeKind":
+        if (!isOfKind(term, type.of)) return mismatch();
+        return term.termType === "NamedNode" ? term.value : term;
+      case "only":
+        if (!isOfKind(term, type.of))
+          return fail(`${describeTerm(term)} is not ${describeKinds(type.of)}`);
         return this.convert(term, type.value, place);
       case "term":
         return term;
@@ -442,10 +444,10 @@ class Mapping {
     switch (type.kind) {
       case "literal":
         return when(term.termType === "Literal" && term.datatype.value === type.datatype, "exact");
-      case "iri":
-        return when(term.termType === "NamedNode", "iri");
-      case "iriOnly":
-        return term.termType === "NamedNode" ? this.fit(term, type.value) : undefined;
+      case "nodeKind":
+        return when(isOfKind(term, type.of), "kind");
+      case "only":
+        return isOfKind(term, type.of) ? this.fit(term, type.value) : undefined;
       case "term":
         return "anything";
       case "enum":
@@ -470,10 +472,10 @@ class Mapping {
     switch (type.kind) {
       case "literal":
         return `a literal of datatype <${type.datatype}>`;
-      case "iri":
-        return "an IRI";
-      case "iriOnly":
-        return `an IRI that is ${this.expected(type.value)}`;
+      case "nodeKind":
+        return describeKinds(type.of);
+      case "only":
+        return `${describeKinds(type.of)} that is ${this.expected(type.value)}`;
       case "term":
         return "a term";
       case "enum":
@@ -634,10 +636,10 @@ const isNil = (term: Term) => term.termType === "NamedNode" && term.value === RD
 /**
  * The ways a union member can claim a term, from the closest. A literal of the
  * member's datatype, one of its enumerated values or a node of its target class
- * is exact. The rest say less each: that the term is a list, an IRI, a node, or
- * nothing at all.
+ * is exact. The rest say less each: that the term is a list, a kind of term, a
+ * node, or nothing at all.
  */
-const FITS = ["exact", "list", "iri", "node", "anything"] as const;
+const FITS = ["exact", "list", "kind", "node", "anything"] as const;
 type Fit = (typeof FITS)[number];
 
 function targetFit(
@@ -652,6 +654,19 @@ function targetFit(
   );
   return typed ? "exact" : undefined;
 }
+
+const isOfKind = (term: Term, kinds: readonly NodeKind[]) =>
+  kinds.some((kind) => kind === term.termType);
+
+const KIND_NAMES: Record<NodeKind, string> = {
+  NamedNode: "an IRI",
+  BlankNode: "a blank node",
+  Literal: "a literal",
+};
+/** `an IRI or a blank node` */
+const describeKinds = (kinds: readonly NodeKind[]) =>
+  kinds.map((kind) => KIND_NAMES[kind]).join(" or ") ||
+  "any kind of term the shape allows, which is none";
 
 function sameTerm(term: Term, value: EnumValue): boolean {
   if (value.kind === "iri") return term.termType === "NamedNode" && term.value === value.value;

@@ -8,6 +8,7 @@ import { numberOf } from "./ir.ts";
 import type {
   EnumValue,
   Model,
+  NodeKind,
   Path,
   Property,
   Range,
@@ -166,7 +167,8 @@ function nonEmptyArrayOf(element: ValueType, type: () => Fragment): Fragment {
 }
 
 function isCompound(type: ValueType): boolean {
-  if (type.kind === "iriOnly") return isCompound(type.value);
+  if (type.kind === "only") return isCompound(type.value);
+  if (type.kind === "nodeKind") return type.of.length > 1;
   return type.kind === "union" || type.kind === "enum" || type.kind === "list";
 }
 
@@ -175,10 +177,10 @@ function typeOf(value: ValueType, indent: string): Fragment {
   switch (value.kind) {
     case "literal":
       return out.add(REPRESENTATION_TYPES[value.as]);
-    case "iri":
-      return out.add("$rt.IRI");
-    case "iriOnly":
-      // The type has no way to say that a node is not blank.
+    case "nodeKind":
+      return out.add(value.of.map((each) => NODE_KIND_TYPES[each]).join(" | ") || "never");
+    case "only":
+      // The type has no way to say what kind of term a node is.
       return typeOf(value.value, indent);
     case "term":
       return out.add("$rt.Term");
@@ -205,6 +207,12 @@ function typeOf(value: ValueType, indent: string): Fragment {
       return value.members.length > 0 ? out : out.add("never");
   }
 }
+
+const NODE_KIND_TYPES: Record<NodeKind, string> = {
+  NamedNode: "$rt.IRI",
+  BlankNode: "$rt.BlankNode",
+  Literal: "$rt.Literal",
+};
 
 const REPRESENTATION_TYPES: Record<Representation, string> = {
   string: "string",

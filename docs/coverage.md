@@ -62,7 +62,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 - [ ] Integers beyond `Number.MAX_SAFE_INTEGER`
 - [x] `sh:class` maps to the shape when exactly one shape targets the class
 - [ ] `sh:class` with zero or multiple target shapes currently maps to an IRI string and rejects blank nodes
-- [ ] `sh:nodeKind`. Partial: only `sh:IRI`, alone or beside another constraint. The other kinds are not checked, and alone become `Term`
+- [x] `sh:nodeKind`, all six kinds. Alone, an IRI is its string and a blank node or literal is the RDF/JS term. Beside another constraint the kind is checked and the type is unchanged
 
 ### Cardinality (§4.2)
 
@@ -88,8 +88,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 - [x] A numeric member of `sh:in` is a literal type when finite, and `number` for `INF`, `NaN` and overflow
 
 Property doc comments list constraints omitted from the type, including
-extra values of a deciding constraint. Node kinds other than `sh:IRI` are
-listed too, until they are checked.
+extra values of a deciding constraint.
 
 ## External validation
 

@@ -49,13 +49,20 @@ export type EnumValue =
   | { kind: "iri"; value: string }
   | { kind: "literal"; value: string; datatype: string; language: string; as: Representation };
 
+/** The kinds of term that `sh:nodeKind` tells apart, as RDF/JS names them. */
+export type NodeKind = "NamedNode" | "BlankNode" | "Literal";
+
 export type ValueType =
   /** `sh:datatype` */
   | { kind: "literal"; datatype: string; as: Representation }
-  /** `sh:nodeKind sh:IRI`, or `sh:class` that no shape targets */
-  | { kind: "iri" }
-  /** `sh:nodeKind sh:IRI` beside another constraint: typed as `value`, and a blank node is rejected */
-  | { kind: "iriOnly"; value: ValueType }
+  /**
+   * A term of which only the kind is known: `sh:nodeKind` alone, or `sh:class`
+   * that no shape targets. An IRI is its string. A blank node or a literal is
+   * the RDF/JS term.
+   */
+  | { kind: "nodeKind"; of: NodeKind[] }
+  /** `sh:nodeKind` beside another constraint: typed as `value`, and a term of another kind is rejected */
+  | { kind: "only"; of: NodeKind[]; value: ValueType }
   /** Any RDF term: nothing narrower could be derived */
   | { kind: "term" }
   /** A node described by a named shape (`sh:node`, a member of `sh:or`, ...) */

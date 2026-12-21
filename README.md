@@ -36,7 +36,7 @@ The mapper runs without a validation engine.
 | ---------------------------- | ------------------------------------------------- | -------------------------------------------------------------- |
 | `sh:minCount`, `sh:maxCount` | Counts distinct value nodes for mapped properties | Counts distinct value nodes for all applicable property shapes |
 | `sh:datatype`                | Checks datatype and converts supported literals   | Checks datatype and applicable lexical rules                   |
-| `sh:nodeKind`                | Checks `sh:IRI`                                   | Checks all six kinds                                           |
+| `sh:nodeKind`                | Checks all six kinds                              | Checks all six kinds                                           |
 | `sh:in`                      | Checks membership and converts the value          | Checks membership                                              |
 | `sh:node`                    | Maps the node with the referenced shape           | Checks conformance to the referenced shape                     |
 | `sh:or`                      | Selects a union member                            | Requires at least one conforming member                        |
@@ -117,8 +117,8 @@ raises a `ShapeError` at the property that is wrong.
 | nested `sh:property` with the list-member path | `readonly T[]`, in list order                 | well-formed list, members, their count         |
 | `sh:in`                                        | union of literal types                        | membership                                     |
 | `sh:class`                                     | the one shape targeting the class, else `IRI` | term kind                                      |
-| `sh:nodeKind sh:IRI`                           | `IRI`                                         | value is an IRI                                |
-| `sh:nodeKind sh:IRI` beside one of the above   | that type                                     | also that the value is an IRI                  |
+| `sh:nodeKind`                                  | `IRI`, `BlankNode`, `Literal`, or two of them | kind of term                                   |
+| `sh:nodeKind` beside one of the above          | that type                                     | also the kind of term                          |
 | any other nested `sh:property`                 | an object type with those properties          | value is an IRI or blank node, each property   |
 | none of these                                  | RDF/JS `Term`                                 | nothing                                        |
 
@@ -190,10 +190,14 @@ One constraint decides a property's type: the first that is present of a
 nested list-member property, `sh:node`, `sh:or`, `sh:xone`, `sh:in`,
 `sh:datatype` and `sh:class`, and after those, all other nested `sh:property`
 together. With both `sh:node` and `sh:class`, `sh:class` is not checked, and
-beside `sh:node` nested properties are not read. Only one value of the constraint is used: `sh:node ex:A, ex:B`
-gives the type of one shape. What is left out like this, and `sh:` constraints
+beside `sh:node` nested properties are not read. Only one value of the
+constraint is used: `sh:node ex:A, ex:B` gives the type of one shape. What is left out like this, and `sh:` constraints
 that are not supported, are named in the property's doc comment, so they show on
 hover. The comment starts with the property's `sh:description`, if it has one.
+
+`sh:nodeKind` alone gives the term as it is. An IRI is a string, typed `IRI`.
+A blank node or a literal is the RDF/JS term, so with `sh:BlankNodeOrIRI` test
+for a string before using one.
 
 ### Names and paths
 

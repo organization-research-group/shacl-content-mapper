@@ -7,6 +7,7 @@ import type {
   EnumValue,
   Model,
   NamedShape,
+  NodeKind,
   Path,
   Property,
   Range,
@@ -49,6 +50,16 @@ const REPRESENTATIONS: Record<string, Representation> = {
   ),
 };
 const representation = (datatype: string): Representation => REPRESENTATIONS[datatype] ?? "term";
+
+/** The values of `sh:nodeKind`. */
+const NODE_KINDS: Record<string, NodeKind[]> = {
+  IRI: ["NamedNode"],
+  BlankNode: ["BlankNode"],
+  Literal: ["Literal"],
+  BlankNodeOrIRI: ["NamedNode", "BlankNode"],
+  IRIOrLiteral: ["NamedNode", "Literal"],
+  BlankNodeOrLiteral: ["BlankNode", "Literal"],
+};
 
 /** Predicates that constrain nothing. */
 const INERT = [
@@ -244,10 +255,10 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   function constraints(node: Term, read: readonly string[]): Described {
     const decided = deciding(node);
-    const iriOnly = object(node, SH + "nodeKind")?.value === SH + "IRI";
-    // The other node kinds are not checked.
+    const nodeKinds = NODE_KINDS[object(node, SH + "nodeKind")?.value.slice(SH.length) ?? ""];
+    // A node kind that SHACL does not define is not checked.
     const used = new Set(
-      [...INERT, ...read, ...(iriOnly ? ["nodeKind"] : [])].map((local) => SH + local),
+      [...INERT, ...read, ...(nodeKinds ? ["nodeKind"] : [])].map((local) => SH + local),
     );
     const own = store
       .getPredicates(node, null, null)
@@ -258,14 +269,16 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       )
       .map((predicate) => `sh:${predicate.slice(SH.length)}`);
     const { type, omitted } = decided ? constrained(node, decided) : exactly({ kind: "term" });
-    if (!iriOnly) return { type, omitted: [...own, ...omitted] };
-    // Alone, sh:nodeKind sh:IRI makes the value the IRI itself. Beside another
+    if (!nodeKinds) return { type, omitted: [...own, ...omitted] };
+    // Alone, sh:nodeKind makes the value the term itself. Beside another
     // constraint it leaves the type as it is and adds a check.
-    const iri: ValueType =
-      type.kind === "term" || type.kind === "iri"
-        ? { kind: "iri" }
-        : { kind: "iriOnly", value: type };
-    return { type: iri, omitted: [...own, ...omitted] };
+    const narrowed: ValueType =
+      type.kind === "term"
+        ? { kind: "nodeKind", of: nodeKinds }
+        : type.kind === "nodeKind"
+          ? { kind: "nodeKind", of: type.of.filter((each) => nodeKinds.includes(each)) }
+          : { kind: "only", of: nodeKinds, value: type };
+    return { type: narrowed, omitted: [...own, ...omitted] };
   }
 
   /**
@@ -341,7 +354,9 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       case "class": {
         // Narrowed to a shape only when exactly one shape targets the class.
         const [only, ...others] = shapesTargeting.get(constraint.value) ?? [];
-        return only && others.length === 0 ? reference(only) : exactly({ kind: "iri" });
+        return only && others.length === 0
+          ? reference(only)
+          : exactly({ kind: "nodeKind", of: ["NamedNode"] });
       }
     }
   }

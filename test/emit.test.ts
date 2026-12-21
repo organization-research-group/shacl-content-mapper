@@ -63,6 +63,30 @@ test("sh:description comes first in a property's doc comment", () => {
   assert.ok(text.includes("/** <http://example.org/b> */"), text);
 });
 
+test("sh:nodeKind alone is typed by the kinds of term it allows", () => {
+  const { text } =
+    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:a ; sh:nodeKind sh:IRI ; sh:maxCount 1 ] ;
+      sh:property [ sh:path ex:b ; sh:nodeKind sh:BlankNode ] ;
+      sh:property [ sh:path ex:c ; sh:nodeKind sh:Literal ] ;
+      sh:property [ sh:path ex:d ; sh:nodeKind sh:BlankNodeOrIRI ] ;
+      sh:property [ sh:path ex:e ; sh:nodeKind sh:IRIOrLiteral ; sh:maxCount 1 ] ;
+      sh:property [ sh:path ex:f ; sh:nodeKind sh:BlankNodeOrLiteral ] ;
+      sh:property [ sh:path ex:g ; sh:nodeKind sh:BlankNode ; sh:node ex:S ] .`);
+  for (const line of [
+    "readonly a: $rt.IRI | undefined;",
+    "readonly b: readonly $rt.BlankNode[];",
+    "readonly c: readonly $rt.Literal[];",
+    "readonly d: readonly ($rt.IRI | $rt.BlankNode)[];",
+    "readonly e: $rt.IRI | $rt.Literal | undefined;",
+    "readonly f: readonly ($rt.BlankNode | $rt.Literal)[];",
+    // Beside sh:node the kind is checked, and the type is the shape's.
+    "readonly g: readonly S[];",
+  ])
+    assert.ok(text.includes(line), `missing: ${line}\n\n${text}`);
+});
+
 test("a list whose members have a minimum is a tuple with a first member", () => {
   const members = "sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )";
   const { text } =

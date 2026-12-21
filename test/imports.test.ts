@@ -68,6 +68,22 @@ test("no module behind an entry point imports one", async () => {
   await allowed("compile/emit.ts", "node:module");
 });
 
+test("an entry point does not import another", async () => {
+  const why = /An entry point is for consumers/;
+  // The loader and the server bring in the compiler and the parser, which the runtime must not.
+  for (const other of ["loader", "server", "register"]) {
+    await refused("runtime.ts", `./${other}.ts`, why);
+    await refused("runtime.ts", `./${other}.js`, why);
+  }
+  for (const entry of ["server", "loader", "register"])
+    for (const other of ["server", "loader", "register", "runtime"])
+      if (other !== entry) await refused(`${entry}.ts`, `./${other}.ts`, why);
+  // What an entry point is made of is still open to it.
+  await allowed("runtime.ts", "./runtime/shape.ts");
+  await allowed("runtime.ts", "./ir.ts");
+  await allowed("server.ts", "./protocol.ts");
+});
+
 test("an entry point is refused under any extension that resolves to it", async () => {
   // TypeScript takes `./runtime.js` for runtime.ts, and the build writes that file.
   for (const extension of [".ts", ".js", ".mjs", ".mts", ""]) {

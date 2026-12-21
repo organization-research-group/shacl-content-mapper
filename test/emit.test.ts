@@ -87,6 +87,23 @@ test("sh:nodeKind alone is typed by the kinds of term it allows", () => {
     assert.ok(text.includes(line), `missing: ${line}\n\n${text}`);
 });
 
+test("sh:class with no one shape is an IRI or a blank node, unless a node kind says which", () => {
+  const { text } =
+    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:a ; sh:class ex:C ; sh:maxCount 1 ] ;
+      sh:property [ sh:path ex:b ; sh:class ex:C ] ;
+      sh:property [ sh:path ex:c ; sh:class ex:C ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:path ex:d ; sh:class ex:C ; sh:nodeKind sh:Literal ] .`);
+  for (const line of [
+    "readonly a: $rt.IRI | $rt.BlankNode | undefined;",
+    "readonly b: readonly ($rt.IRI | $rt.BlankNode)[];",
+    "readonly c: readonly $rt.IRI[];",
+    "readonly d: readonly never[];",
+  ])
+    assert.ok(text.includes(line), `missing: ${line}\n\n${text}`);
+});
+
 test("a list whose members have a minimum is a tuple with a first member", () => {
   const members = "sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )";
   const { text } =

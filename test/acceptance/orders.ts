@@ -58,3 +58,15 @@ test("a value typed by its node kind is told apart before it is used", () => {
     /OrderShape\.note of <.*o>: .* is not an IRI or a literal$/,
   );
 });
+
+test("an instance of a class that no shape targets is an IRI or a blank node", () => {
+  const customer = (turtle: string) =>
+    OrderShape.from(data(`ex:o ex:lines ( "bolt" ) ; ex:customer ${turtle} .`), `${EX}o`).customer;
+  const named = customer("ex:ada");
+  // Only an IRI is a string, so this is checked before it is used as one.
+  const iri: string | undefined = typeof named === "string" ? named : undefined;
+  assert.equal(iri, `${EX}ada`);
+  const blank = customer("[]");
+  assert.ok(typeof blank === "object");
+  assert.equal(blank.termType, "BlankNode");
+});

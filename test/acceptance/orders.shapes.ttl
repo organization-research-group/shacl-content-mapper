@@ -8,6 +8,8 @@
     a sh:NodeShape ;
     sh:targetClass ex:Order ;
     # Nested properties describe the value where it is used, with no shape of its own.
+    # No shape targets ex:Customer, so its instances are known only as nodes.
+    sh:property [ sh:path ex:customer ; sh:class ex:Customer ; sh:maxCount 1 ] ;
     # A node kind alone gives the term: an IRI as a string, a literal as it is.
     sh:property [ sh:path ex:note ; sh:nodeKind sh:IRIOrLiteral ; sh:maxCount 1 ] ;
     # A list whose members have a minimum has a first member.

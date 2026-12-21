@@ -104,23 +104,23 @@ raises a `ShapeError` at the property that is wrong.
 
 ## Shapes
 
-| SHACL                                          | Type                                          | Checked                                        |
-| ---------------------------------------------- | --------------------------------------------- | ---------------------------------------------- |
-| `sh:minCount 1`, `sh:maxCount 1`               | `T`                                           | exactly one value                              |
-| `sh:maxCount 1`                                | `T \| undefined`                              | at most one value                              |
-| otherwise                                      | `readonly T[]`                                | `sh:minCount`, `sh:maxCount`                   |
-| `sh:datatype`, common XSD types                | `string`, `number`, `boolean`, `Date`         | datatype, lexical form                         |
-| `sh:datatype rdf:langString`                   | `LangString`                                  | datatype                                       |
-| `sh:datatype`, anything else                   | RDF/JS `Literal`                              | datatype                                       |
-| `sh:node`                                      | the shape's interface                         | value is an IRI or blank node                  |
-| `sh:or`, `sh:xone`                             | union                                         | the member with the closest claim to the value |
-| nested `sh:property` with the list-member path | `readonly T[]`, in list order                 | well-formed list, members, their count         |
-| `sh:in`                                        | union of literal types                        | membership                                     |
-| `sh:class`                                     | the one shape targeting the class, else `IRI` | term kind                                      |
-| `sh:nodeKind`                                  | `IRI`, `BlankNode`, `Literal`, or two of them | kind of term                                   |
-| `sh:nodeKind` beside one of the above          | that type                                     | also the kind of term                          |
-| any other nested `sh:property`                 | an object type with those properties          | value is an IRI or blank node, each property   |
-| none of these                                  | RDF/JS `Term`                                 | nothing                                        |
+| SHACL                                          | Type                                                       | Checked                                        |
+| ---------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------- |
+| `sh:minCount 1`, `sh:maxCount 1`               | `T`                                                        | exactly one value                              |
+| `sh:maxCount 1`                                | `T \| undefined`                                           | at most one value                              |
+| otherwise                                      | `readonly T[]`                                             | `sh:minCount`, `sh:maxCount`                   |
+| `sh:datatype`, common XSD types                | `string`, `number`, `boolean`, `Date`                      | datatype, lexical form                         |
+| `sh:datatype rdf:langString`                   | `LangString`                                               | datatype                                       |
+| `sh:datatype`, anything else                   | RDF/JS `Literal`                                           | datatype                                       |
+| `sh:node`                                      | the shape's interface                                      | value is an IRI or blank node                  |
+| `sh:or`, `sh:xone`                             | union                                                      | the member with the closest claim to the value |
+| nested `sh:property` with the list-member path | `readonly T[]`, in list order                              | well-formed list, members, their count         |
+| `sh:in`                                        | union of literal types                                     | membership                                     |
+| `sh:class`                                     | the one shape targeting the class, else `IRI \| BlankNode` | term kind                                      |
+| `sh:nodeKind`                                  | `IRI`, `BlankNode`, `Literal`, or two of them              | kind of term                                   |
+| `sh:nodeKind` beside one of the above          | that type                                                  | also the kind of term                          |
+| any other nested `sh:property`                 | an object type with those properties                       | value is an IRI or blank node, each property   |
+| none of these                                  | RDF/JS `Term`                                              | nothing                                        |
 
 A literal must have the lexical form of its datatype: `"1.5"` is not an
 `xsd:integer`, and `"INF"` is an `xsd:double`, read as `Infinity`. An
@@ -198,6 +198,12 @@ hover. The comment starts with the property's `sh:description`, if it has one.
 `sh:nodeKind` alone gives the term as it is. An IRI is a string, typed `IRI`.
 A blank node or a literal is the RDF/JS term, so with `sh:BlankNodeOrIRI` test
 for a string before using one.
+
+`sh:class` is the interface of the shape that targets the class when exactly
+one does. With none, or several, the value is known only to be a node, so it is
+typed `IRI | BlankNode` in the same way, and its class is not checked. This
+used to be `IRI` alone, which rejected blank nodes. Add `sh:nodeKind sh:IRI`
+to keep a plain string.
 
 ### Names and paths
 

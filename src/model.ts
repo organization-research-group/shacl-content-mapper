@@ -354,9 +354,10 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       case "class": {
         // Narrowed to a shape only when exactly one shape targets the class.
         const [only, ...others] = shapesTargeting.get(constraint.value) ?? [];
+        // An instance of a class is a node of either kind, and nothing else is known of it.
         return only && others.length === 0
           ? reference(only)
-          : exactly({ kind: "nodeKind", of: ["NamedNode"] });
+          : exactly({ kind: "nodeKind", of: ["NamedNode", "BlankNode"] });
       }
     }
   }

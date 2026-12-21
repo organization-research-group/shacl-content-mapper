@@ -358,6 +358,31 @@ test("sh:nodeKind alone says which terms a value may be", () => {
   );
 });
 
+test("sh:class is the one shape that targets the class, and otherwise a node of either kind", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:S a sh:NodeShape ; sh:targetClass ex:One, ex:Two ;
+      sh:property [ sh:path ex:one ; sh:class ex:One ] ;
+      sh:property [ sh:path ex:none ; sh:class ex:None ] ;
+      sh:property [ sh:path ex:two ; sh:class ex:Two ] ;
+      sh:property [ sh:path ex:named ; sh:class ex:None ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:path ex:blank ; sh:class ex:Two ; sh:nodeKind sh:BlankNode ] ;
+      sh:property [ sh:path ex:neither ; sh:class ex:None ; sh:nodeKind sh:Literal ] .
+    ex:T a sh:NodeShape ; sh:targetClass ex:Two .`);
+  assert.deepEqual(
+    shapes["S" as ShapeName]?.properties.map((each) => [each.name, each.value, each.untyped]),
+    [
+      ["one", { kind: "shape", name: "S" }, []],
+      ["none", { kind: "nodeKind", of: ["NamedNode", "BlankNode"] }, []],
+      ["two", { kind: "nodeKind", of: ["NamedNode", "BlankNode"] }, []],
+      // sh:nodeKind narrows what the class leaves open.
+      ["named", { kind: "nodeKind", of: ["NamedNode"] }, []],
+      ["blank", { kind: "nodeKind", of: ["BlankNode"] }, []],
+      ["neither", { kind: "nodeKind", of: [] }, []],
+    ],
+  );
+});
+
 test("sh:nodeKind beside another constraint is kept with it", () => {
   const { shapes } = model(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .

@@ -61,7 +61,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 - [ ] `xsd:date`, `xsd:time`, `xsd:gYear`, durations as something better than a `Literal`
 - [ ] Integers beyond `Number.MAX_SAFE_INTEGER`
 - [x] `sh:class` maps to the shape when exactly one shape targets the class
-- [ ] `sh:class` with zero or multiple target shapes currently maps to an IRI string and rejects blank nodes
+- [x] `sh:class` with zero or multiple target shapes maps to `IRI | BlankNode`, or to the one that `sh:nodeKind` allows. The class itself is not checked
 - [x] `sh:nodeKind`, all six kinds. Alone, an IRI is its string and a blank node or literal is the RDF/JS term. Beside another constraint the kind is checked and the type is unchanged
 
 ### Cardinality (§4.2)

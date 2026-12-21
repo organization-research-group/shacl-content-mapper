@@ -758,6 +758,33 @@ test("sh:nodeKind alone gives the term: an IRI as a string, a blank node or lite
   ]);
 });
 
+test("a value of a class with no one shape is the node: an IRI as a string, a blank node as it is", () => {
+  const classes = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+    ex:Thing a sh:NodeShape ;
+      sh:property [ sh:path ex:owner ; sh:class ex:Agent ; sh:maxCount 1 ] ;
+      sh:property [ sh:path ex:named ; sh:class ex:Agent ; sh:nodeKind sh:IRI ; sh:maxCount 1 ] ;
+      sh:property [ sh:path ex:nothing ; sh:class ex:Agent ; sh:nodeKind sh:Literal ; sh:maxCount 1 ] .`);
+  assert.ok(classes.ok);
+  const { Thing } = instantiate(buildModel(classes.turtle));
+  assert.ok(Thing);
+  const thing = (turtle: string) => Thing.from(data(`ex:t ${turtle} .`), `${EX}t`) as any;
+
+  assert.equal(thing(`ex:owner ex:ada`).owner, `${EX}ada`);
+  assert.equal(thing(`ex:owner []`).owner.termType, "BlankNode");
+  // The class is not checked: no shape says what an instance of it is.
+  assert.throws(
+    () => thing(`ex:owner "Ada"`),
+    /Thing\.owner of <.*t>: "Ada"\S* is not an IRI or a blank node$/,
+  );
+  assert.equal(thing(`ex:named ex:ada`).named, `${EX}ada`);
+  assert.throws(() => thing(`ex:named []`), /Thing\.named of <.*t>: _:\S+ is not an IRI$/);
+  assert.throws(
+    () => thing(`ex:nothing "Ada"`),
+    /is not any kind of term the shape allows, which is none$/,
+  );
+});
+
 test("sh:nodeKind beside sh:node or sh:or rejects a term of another kind", () => {
   const kinds = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .

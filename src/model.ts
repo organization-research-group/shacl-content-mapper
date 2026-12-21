@@ -175,8 +175,8 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
     // A name that two paths share gives way for both: to the local name of the
     // path, and if that is shared as well, to the predicate as the Turtle
-    // writes it. Property shapes with the same path keep the name and get a
-    // number, since they read the same values whatever their order.
+    // writes it. Property shapes with the same path keep the name, since they
+    // read the same values whatever their order.
     const named = [0, 1].reduce(
       (all, round) =>
         all.map((each) =>
@@ -187,11 +187,16 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       candidates,
     );
 
-    const taken = new Set(["$shape", "$node", "toJSON"]);
+    // The first to have a name keeps it and the rest get a number, which is
+    // chosen with every name known, so that it is not what another is called.
+    const given = new Set(["$shape", "$node", "toJSON"]);
+    const taken = new Set([...given, ...named.map((each) => each.name)]);
     const properties = named.map(({ propertyShape, path, name, source }): Property => {
       const { type, omitted } = described(propertyShape);
+      const first = !given.has(name);
+      given.add(name);
       return {
-        name: unique(name, taken),
+        name: first ? name : unique(name, taken),
         path,
         cardinality: cardinality(
           Number(object(propertyShape, SH + "minCount")?.value ?? 0),

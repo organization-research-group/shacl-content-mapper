@@ -143,6 +143,23 @@ test("properties with the same local name are named by the predicate as written"
     ["dc:title2", dc[1]],
     schema,
   ]);
+  // The number is not one that another property is called, wherever that one is written.
+  const title2 = ["title2", "http://purl.org/dc/terms/title2"];
+  assert.deepEqual(names(`${twice} , [ sh:path dc:title2 ]`), [
+    ["title", dc[1]],
+    ["title3", dc[1]],
+    title2,
+  ]);
+  assert.deepEqual(names(`[ sh:path dc:title2 ] , ${twice}`), [
+    title2,
+    ["title", dc[1]],
+    ["title3", dc[1]],
+  ]);
+  assert.deepEqual(names(`[ sh:path dc:title ] , [ sh:path dc:title2 ] , [ sh:path dc:title ]`), [
+    ["title", dc[1]],
+    title2,
+    ["title3", dc[1]],
+  ]);
 });
 
 test("a property cannot be named toJSON, which the runtime defines", () => {

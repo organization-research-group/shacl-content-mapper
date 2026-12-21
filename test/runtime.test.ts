@@ -132,6 +132,39 @@ test("union members that are shapes are told apart by target class", () => {
   );
 });
 
+test("sh:nodeKind sh:IRI beside sh:node or sh:or rejects a blank node", () => {
+  const kinds = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+    ex:Book a sh:NodeShape ; sh:targetClass ex:BookClass ;
+      sh:property [ sh:path ex:author ; sh:node ex:Person ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:path ex:publisher ; sh:or ( ex:Press ex:Person ) ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:path ex:about ; sh:or ( [ sh:node ex:Person ; sh:nodeKind sh:IRI ] ex:Press ) ] ;
+      sh:property [ sh:path ex:reviewer ; sh:node ex:Person ; sh:nodeKind sh:BlankNodeOrIRI ] .
+    ex:Person a sh:NodeShape ; sh:targetClass ex:PersonClass .
+    ex:Press a sh:NodeShape ; sh:targetClass ex:PressClass .`);
+  assert.ok(kinds.ok);
+  const { Book } = instantiate(buildModel(kinds.turtle));
+  assert.ok(Book);
+  const store = data(`
+    ex:named ex:author ex:ada ; ex:publisher ex:press ; ex:about ex:ada .
+    ex:blank ex:author [ a ex:PersonClass ] ; ex:publisher [ a ex:PressClass ] ;
+      ex:about [ a ex:PersonClass ] ; ex:reviewer [ a ex:PersonClass ] .
+    ex:ada a ex:PersonClass . ex:press a ex:PressClass .`);
+  const book = (node: string) => Book.from(store, EX + node) as any;
+  const shapes = (values: any[]) => values.map((each) => each.$shape);
+
+  assert.deepEqual(shapes(book("named").author), ["Person"]);
+  assert.deepEqual(shapes(book("named").publisher), ["Press"]);
+  assert.deepEqual(shapes(book("named").about), ["Person"]);
+  assert.throws(() => book("blank").author, /Book\.author of .*: _:\S+ is not an IRI$/);
+  assert.throws(() => book("blank").publisher, /Book\.publisher of .*: _:\S+ is not an IRI$/);
+  assert.throws(
+    () => book("blank").about,
+    /is not an IRI that is a node for Person .*, or a node for Press/,
+  );
+  assert.deepEqual(shapes(book("blank").reviewer), ["Person"]);
+});
+
 test("a value where the shape is not described throws when it is read", () => {
   const undescribed = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .

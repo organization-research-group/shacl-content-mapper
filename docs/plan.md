@@ -7,10 +7,6 @@ of what is and is not supported.
 
 These come before anything new. One commit each, with tests.
 
-- **`sh:nodeKind` beside other constraints.** It is ignored next to `sh:node`
-  or `sh:or`, so a blank node is accepted where the shape says `sh:IRI`. Five
-  property shapes in `org.shapes.ttl` do this, `:Author` and `:Publisher`
-  among them. Check it when the property is read.
 - **Ignored constraints.** Only one kind of constraint decides a property's
   type. With both `sh:node` and `sh:class`, `sh:class` is ignored without a
   word. List what was ignored in the doc comment, as unsupported constraints

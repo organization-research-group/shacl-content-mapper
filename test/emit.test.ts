@@ -48,6 +48,9 @@ test("shapes are exported in source order", () => {
     text,
     /readonly involved: readonly \(AcademicArticleShape \| ArticleShape \| .* \| PersonShape\)\[\];/,
   );
+  // sh:nodeKind sh:IRI beside sh:node or sh:or leaves the type as it is.
+  assert.ok(text.includes("readonly author: readonly PersonShape[];"));
+  assert.ok(text.includes("readonly publisher: readonly (PublisherShape | JournalShape)[];"));
 });
 
 test("every mapping links an identifier to the token it came from", () => {

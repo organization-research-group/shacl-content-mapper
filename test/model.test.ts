@@ -170,6 +170,27 @@ test("a nested property with the list-member path makes the value a list", () =>
   });
 });
 
+test("sh:nodeKind sh:IRI beside another constraint is kept with it", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:a ; sh:node ex:S ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:path ex:b ; sh:or ( ex:S ex:T ) ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:path ex:c ; sh:node ex:S ; sh:nodeKind sh:BlankNodeOrIRI ] ;
+      sh:property [ sh:path ex:d ; sh:class ex:Unshaped ; sh:nodeKind sh:IRI ] .
+    ex:T a sh:NodeShape .`);
+  const s = { kind: "shape", name: "S" };
+  assert.deepEqual(
+    shapes["S" as ShapeName]?.properties.map((each) => each.value),
+    [
+      { kind: "iriOnly", value: s },
+      { kind: "iriOnly", value: { kind: "union", members: [s, { kind: "shape", name: "T" }] } },
+      s,
+      { kind: "iri" },
+    ],
+  );
+});
+
 test("a reference to a named shape that the file does not describe is not a shape", () => {
   const source = `
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .

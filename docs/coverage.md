@@ -57,7 +57,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 - [ ] `xsd:date`, `xsd:time`, `xsd:gYear`, durations as something better than a `Literal`
 - [ ] Integers beyond `Number.MAX_SAFE_INTEGER`
 - [ ] `sh:class`. Partial: typed as the one shape that targets the class, else as an IRI. `rdf:type` is not checked, subclasses are not considered, and a blank node is rejected when no shape targets the class
-- [ ] `sh:nodeKind`. Partial: only `sh:IRI`; the other kinds become `Term`, unchecked
+- [ ] `sh:nodeKind`. Partial: only `sh:IRI`, alone or beside another constraint. The other kinds are not checked, and alone become `Term`
 
 ### Cardinality (§4.2)
 

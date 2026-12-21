@@ -137,6 +137,10 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
       case "iri":
         if (term.termType !== "NamedNode") throw mismatch();
         return term.value;
+      case "iriOnly":
+        if (term.termType !== "NamedNode")
+          throw new ShapeError(`${where}: ${describeTerm(term)} is not an IRI`);
+        return convert(term, type.value, dataset, where, make);
       case "term":
         return term;
       case "enum": {
@@ -194,6 +198,8 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
         return term.termType === "Literal" && term.datatype.value === type.datatype;
       case "iri":
         return term.termType === "NamedNode";
+      case "iriOnly":
+        return term.termType === "NamedNode" && accepts(term, type.value, dataset);
       case "term":
         return true;
       case "enum":
@@ -217,6 +223,8 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
         return `a literal of datatype <${type.datatype}>`;
       case "iri":
         return "an IRI";
+      case "iriOnly":
+        return `an IRI that is ${expected(type.value)}`;
       case "term":
         return "a term";
       case "enum":

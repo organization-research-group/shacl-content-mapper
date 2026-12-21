@@ -232,6 +232,17 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   /** The value type implied by the constraints on a property shape or a member of `sh:or`. */
   function valueType(node: Term): ValueType {
+    const type = constrained(node);
+    if (object(node, SH + "nodeKind")?.value !== SH + "IRI") return type;
+    // Alone, sh:nodeKind sh:IRI makes the value the IRI itself. Beside another
+    // constraint it leaves the type as it is and adds a check.
+    return type.kind === "term" || type.kind === "iri"
+      ? { kind: "iri" }
+      : { kind: "iriOnly", value: type };
+  }
+
+  /** The value type without regard to `sh:nodeKind`. */
+  function constrained(node: Term): ValueType {
     // Paths yield sets, so a list is recognised by its shape and read in order.
     const members = objects(node, SH + "property").find((nested) => {
       const nestedPath = object(nested, SH + "path");
@@ -268,7 +279,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       return only && others.length === 0 ? reference(only) : { kind: "iri" };
     }
 
-    return object(node, SH + "nodeKind")?.value === SH + "IRI" ? { kind: "iri" } : { kind: "term" };
+    return { kind: "term" };
   }
 
   function path(node: Term): Path | undefined {

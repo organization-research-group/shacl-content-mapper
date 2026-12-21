@@ -143,11 +143,16 @@ function withCardinality({ cardinality, value }: Property, type: Fragment): Frag
 
 /** `readonly T[]`, with parentheses where the element type needs them. */
 function arrayOf(element: ValueType, type: Fragment): Fragment {
-  const compound = element.kind === "union" || element.kind === "enum" || element.kind === "list";
+  const compound = isCompound(element);
   return new Fragment()
     .add(compound ? "readonly (" : "readonly ")
     .add(type)
     .add(compound ? ")[]" : "[]");
+}
+
+function isCompound(type: ValueType): boolean {
+  if (type.kind === "iriOnly") return isCompound(type.value);
+  return type.kind === "union" || type.kind === "enum" || type.kind === "list";
 }
 
 function typeOf(value: ValueType, indent: string): Fragment {
@@ -157,6 +162,9 @@ function typeOf(value: ValueType, indent: string): Fragment {
       return out.add(REPRESENTATION_TYPES[value.as]);
     case "iri":
       return out.add("$rt.IRI");
+    case "iriOnly":
+      // The type has no way to say that a node is not blank.
+      return typeOf(value.value, indent);
     case "term":
       return out.add("$rt.Term");
     case "shape":

@@ -25,6 +25,8 @@ export type ValueType =
   | { kind: "literal"; datatype: string; as: Representation }
   /** `sh:nodeKind sh:IRI`, or `sh:class` that no shape targets */
   | { kind: "iri" }
+  /** `sh:nodeKind sh:IRI` beside another constraint: typed as `value`, and a blank node is rejected */
+  | { kind: "iriOnly"; value: ValueType }
   /** Any RDF term: nothing narrower could be derived */
   | { kind: "term" }
   /** A node described by a named shape (`sh:node`, a member of `sh:or`, ...) */

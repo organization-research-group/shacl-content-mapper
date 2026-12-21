@@ -88,6 +88,7 @@ does not fit raises a `ShapeError` at the property that is wrong.
 | `sh:in`                                        | union of literal types                        | membership                          |
 | `sh:class`                                     | the one shape targeting the class, else `IRI` | term kind                           |
 | `sh:nodeKind sh:IRI`                           | `IRI`                                         | value is an IRI                     |
+| `sh:nodeKind sh:IRI` beside one of the above   | that type                                     | also that the value is an IRI       |
 | none of these                                  | RDF/JS `Term`                                 | nothing                             |
 
 A named node shape becomes an interface and a value of the same name, with

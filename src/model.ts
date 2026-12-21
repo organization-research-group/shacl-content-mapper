@@ -440,14 +440,17 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   const list = (head: Term): Term[] => cells(head).flatMap((cell) => objects(cell, RDF + "first"));
 
+  /** The cells of an RDF list, up to its end or to a cell it has been through already. */
   function cells(head: Term): Term[] {
+    // A blank node and an IRI can have the same value, so the kind of term is part of the key.
+    const key = (cell: Term) => `${cell.termType} ${cell.value}`;
     const seen = new Map<string, Term>();
     for (
       let cell: Term | undefined = head;
-      cell && !seen.has(cell.value);
+      cell && !seen.has(key(cell));
       cell = object(cell, RDF + "rest")
     )
-      seen.set(cell.value, cell);
+      seen.set(key(cell), cell);
     return [...seen.values()];
   }
 

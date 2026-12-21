@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { DataFactory } from "n3";
 import type { Property, ShapeName, ValueType } from "../src/ir.ts";
 import { buildModel } from "../src/model.ts";
-import { EX, model, parse } from "./helpers.ts";
+import type { ParsedTurtle } from "../src/turtle.ts";
+import { EX, model, parse, PREFIXES } from "./helpers.ts";
 
 const small = buildModel(
   parse(readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8")),
@@ -496,6 +498,34 @@ test("every form of property path is parsed", () => {
     ],
   );
   assert.deepEqual(s?.skipped, ["anonymous property shape: no usable sh:path"]);
+});
+
+test("an RDF list in the shapes is read to its end, and one that loops is read once round", () => {
+  const values = (turtle: ParsedTurtle) =>
+    buildModel(turtle).shapes["S" as ShapeName]?.properties.map(
+      (each) => each.value.kind === "enum" && each.value.values.map((value) => value.value),
+    );
+  const looped = parse(`${PREFIXES}
+    ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:in _:a ] .
+    _:a rdf:first "a" ; rdf:rest _:b . _:b rdf:first "b" ; rdf:rest _:a .`);
+  assert.deepEqual(values(looped), [["a", "b"]]);
+
+  // A blank node and an IRI may be called the same, and are still two cells.
+  const { blankNode, namedNode, literal, quad } = DataFactory;
+  const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+  const [first, rest, nil] = [RDF + "first", RDF + "rest", RDF + "nil"].map(namedNode);
+  assert.ok(first && rest && nil);
+  const alike = parse(`${PREFIXES}
+    ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:in ex:list ] .
+    ex:list rdf:first "a" .`);
+  alike.store.addQuads([
+    quad(namedNode(`${EX}list`), rest, blankNode("cell")),
+    quad(blankNode("cell"), first, literal("b")),
+    quad(blankNode("cell"), rest, namedNode("cell")),
+    quad(namedNode("cell"), first, literal("c")),
+    quad(namedNode("cell"), rest, nil),
+  ]);
+  assert.deepEqual(values(alike), [["a", "b", "c"]]);
 });
 
 test("a blank-node shape that refers to itself falls back to a term", () => {

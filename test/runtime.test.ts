@@ -531,6 +531,59 @@ test("union members that are shapes are told apart by target class", () => {
   );
 });
 
+test("a union takes the member with the closest claim to a value, wherever it is written", () => {
+  const list = `[ sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:datatype xsd:string ] ]`;
+  const term = `[ sh:minLength 3 ]`;
+  const iri = `[ sh:nodeKind sh:IRI ]`;
+  const ranked = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+    ex:Shelf a sh:NodeShape ;
+      sh:property [ sh:path ex:termFirst ; sh:or ( ${term} ex:Book ) ] , [ sh:path ex:termLast ; sh:or ( ex:Book ${term} ) ] ;
+      sh:property [ sh:path ex:iriFirst ; sh:or ( ${iri} ex:Book ) ] , [ sh:path ex:iriLast ; sh:or ( ex:Book ${iri} ) ] ;
+      sh:property [ sh:path ex:noteFirst ; sh:or ( ex:Note ex:Book ) ] , [ sh:path ex:noteLast ; sh:or ( ex:Book ex:Note ) ] ;
+      sh:property [ sh:path ex:any ; sh:or ( ${term} ex:Note ${iri} ${list} [ sh:datatype xsd:string ] ex:Book ) ] .
+    ex:Book a sh:NodeShape ; sh:targetClass ex:BookClass ; sh:property [ sh:path ex:title ; sh:datatype xsd:string ; sh:maxCount 1 ] .
+    ex:Note a sh:NodeShape ; sh:property [ sh:path ex:text ; sh:datatype xsd:string ; sh:maxCount 1 ] .`);
+  assert.ok(ranked.ok);
+  const { Shelf } = instantiate(buildModel(ranked.turtle));
+  assert.ok(Shelf);
+  const store = data(`
+    ex:shelf ex:termFirst ex:book ; ex:termLast ex:book ; ex:iriFirst ex:book ; ex:iriLast ex:book ;
+      ex:noteFirst ex:book ; ex:noteLast ex:book .
+    ex:mixed ex:any ex:book, ex:plain, [ ex:text "note" ], "abc", 5, ( "a" "b" ), () .
+    ex:book a ex:BookClass ; ex:title "Title" .
+    ex:broken ex:termLast ex:twice . ex:twice a ex:BookClass ; ex:title "One", "Two" .`);
+
+  // A book is a Book beside each member that would take any node.
+  const shelf = Shelf.from(store, `${EX}shelf`) as any;
+  for (const property of ["termFirst", "termLast", "iriFirst", "iriLast", "noteFirst", "noteLast"])
+    assert.deepEqual(
+      shelf[property].map((each: any) => each.$shape),
+      ["Book"],
+      property,
+    );
+
+  // Then a list, an IRI, a node and a term, in that order.
+  const what = (value: any) =>
+    Array.isArray(value)
+      ? value
+      : (value.$shape ?? (value.termType ? `${value.termType} ${value.value}` : value));
+  const any = (Shelf.from(store, `${EX}mixed`) as any).any.map(what);
+  assert.deepEqual(
+    new Set(any),
+    new Set(["Book", `${EX}plain`, "Note", "abc", "Literal 5", ["a", "b"], []]),
+  );
+
+  // The choice stands: a book that does not fit is not taken as a term instead.
+  const broken = Shelf.safeFrom(store, `${EX}broken`);
+  assert.ok(!broken.success);
+  assert.deepEqual(
+    [broken.errors[0].shape, broken.errors[0].path],
+    ["Book", ["termLast", "title"]],
+  );
+});
+
 test("sh:nodeKind sh:IRI beside sh:node or sh:or rejects a blank node", () => {
   const kinds = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .

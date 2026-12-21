@@ -104,22 +104,22 @@ raises a `ShapeError` at the property that is wrong.
 
 ## Shapes
 
-| SHACL                                          | Type                                          | Checked                             |
-| ---------------------------------------------- | --------------------------------------------- | ----------------------------------- |
-| `sh:minCount 1`, `sh:maxCount 1`               | `T`                                           | exactly one value                   |
-| `sh:maxCount 1`                                | `T \| undefined`                              | at most one value                   |
-| otherwise                                      | `readonly T[]`                                | `sh:minCount`, `sh:maxCount`        |
-| `sh:datatype`, common XSD types                | `string`, `number`, `boolean`, `Date`         | datatype, lexical form              |
-| `sh:datatype rdf:langString`                   | `LangString`                                  | datatype                            |
-| `sh:datatype`, anything else                   | RDF/JS `Literal`                              | datatype                            |
-| `sh:node`                                      | the shape's interface                         | value is an IRI or blank node       |
-| `sh:or`, `sh:xone`                             | union                                         | first member that accepts the value |
-| nested `sh:property` with the list-member path | `readonly T[]`, in list order                 | well-formed list, each member       |
-| `sh:in`                                        | union of literal types                        | membership                          |
-| `sh:class`                                     | the one shape targeting the class, else `IRI` | term kind                           |
-| `sh:nodeKind sh:IRI`                           | `IRI`                                         | value is an IRI                     |
-| `sh:nodeKind sh:IRI` beside one of the above   | that type                                     | also that the value is an IRI       |
-| none of these                                  | RDF/JS `Term`                                 | nothing                             |
+| SHACL                                          | Type                                          | Checked                                        |
+| ---------------------------------------------- | --------------------------------------------- | ---------------------------------------------- |
+| `sh:minCount 1`, `sh:maxCount 1`               | `T`                                           | exactly one value                              |
+| `sh:maxCount 1`                                | `T \| undefined`                              | at most one value                              |
+| otherwise                                      | `readonly T[]`                                | `sh:minCount`, `sh:maxCount`                   |
+| `sh:datatype`, common XSD types                | `string`, `number`, `boolean`, `Date`         | datatype, lexical form                         |
+| `sh:datatype rdf:langString`                   | `LangString`                                  | datatype                                       |
+| `sh:datatype`, anything else                   | RDF/JS `Literal`                              | datatype                                       |
+| `sh:node`                                      | the shape's interface                         | value is an IRI or blank node                  |
+| `sh:or`, `sh:xone`                             | union                                         | the member with the closest claim to the value |
+| nested `sh:property` with the list-member path | `readonly T[]`, in list order                 | well-formed list, each member                  |
+| `sh:in`                                        | union of literal types                        | membership                                     |
+| `sh:class`                                     | the one shape targeting the class, else `IRI` | term kind                                      |
+| `sh:nodeKind sh:IRI`                           | `IRI`                                         | value is an IRI                                |
+| `sh:nodeKind sh:IRI` beside one of the above   | that type                                     | also that the value is an IRI                  |
+| none of these                                  | RDF/JS `Term`                                 | nothing                                        |
 
 A literal must have the lexical form of its datatype: `"1.5"` is not an
 `xsd:integer`, and `"INF"` is an `xsd:double`, read as `Infinity`. An
@@ -227,9 +227,15 @@ That gives `authorList: readonly PersonShape[] | undefined`, in list order.
 
 ### Unions
 
-In a union, the mapper uses `sh:targetClass` to distinguish shapes.
-It picks the first member that accepts the value. A shape with no target
-class accepts any IRI or blank node, so put it last.
+In a union, the mapper uses `sh:targetClass` to distinguish shapes. It
+takes the member with the closest claim to a value, wherever that member
+is written. A literal of the member's datatype, one of its `sh:in` values
+and a node of its target class come first. Then come a list, an IRI, a
+shape with no target class and a `Term`, in that order. Of two members
+with as close a claim, the first is taken.
+
+The choice is final. A node of a book's class that does not fit `BookShape`
+fails, even if a later member would take any term.
 
 ## Editor support
 

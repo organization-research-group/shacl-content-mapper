@@ -72,7 +72,8 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 
 - [x] `sh:or` of shapes, datatypes, or both
 - [x] `sh:xone` maps to a union with the same member selection as `sh:or`
-- [ ] Union precedence. A broad match such as `Term` or a targetless shape can hide a more specific member later in the list
+- [x] Union precedence. A datatype, enumerated value or target class is matched before a list, an IRI, a targetless shape and `Term`, whatever the order of the members
+- [x] A member of `sh:or` that is a list
 - [ ] `sh:and`
 
 ### Shape-based (§4.7)

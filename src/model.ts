@@ -294,12 +294,11 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
         const members = cells(constraint).flatMap((cell) =>
           objects(cell, RDF + "first").map((member) => {
             const missing = undescribed(member, objectRange(cell, RDF + "first", member));
+            if (missing) return exactly(missing);
+            // A nested property may be there to make the member a list, not a shape.
+            const shape = isNodeShape(member) && deciding(member)?.predicate !== "property";
             // A node shape has properties of its own to say what they leave out.
-            return missing
-              ? exactly(missing)
-              : isNodeShape(member)
-                ? reference(member)
-                : described(member);
+            return shape ? reference(member) : described(member);
           }),
         );
         const [only, ...others] = members.map((member) => member.type);

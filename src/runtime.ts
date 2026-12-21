@@ -401,42 +401,59 @@ class Mapping {
         return Object.freeze(members);
       }
       case "union": {
-        const member = type.members.find((candidate) => this.accepts(term, candidate));
-        if (!member) return mismatch();
-        return this.convert(term, member, place);
+        // The choice is not gone back on: a value that then does not fit the member fails.
+        const chosen = this.choose(term, type.members);
+        if (!chosen) return mismatch();
+        return this.convert(term, chosen.member, place);
       }
     }
   }
 
+  /** The union member with the closest claim to a term, and of several as close, the first. */
+  private choose(
+    term: Term,
+    members: readonly ValueType[],
+  ): { member: ValueType; fit: Fit } | undefined {
+    let chosen: { member: ValueType; fit: Fit } | undefined;
+    for (const member of members) {
+      const fit = this.fit(term, member);
+      if (fit && (!chosen || FITS.indexOf(fit) < FITS.indexOf(chosen.fit)))
+        chosen = { member, fit };
+    }
+    return chosen;
+  }
+
   /**
-   * Whether a union member claims a term, judged without reading the term's
-   * properties. Shapes are told apart by target class, the only cheap signal.
-   * A shape without one accepts any node.
+   * How a union member claims a term, if it does, judged without reading the
+   * term's properties. Shapes are told apart by target class, the only cheap
+   * signal. A shape without one claims any node.
    */
-  private accepts(term: Term, type: ValueType): boolean {
+  private fit(term: Term, type: ValueType): Fit | undefined {
+    const when = (claims: boolean, fit: Fit) => (claims ? fit : undefined);
     switch (type.kind) {
       case "literal":
-        return term.termType === "Literal" && term.datatype.value === type.datatype;
+        return when(term.termType === "Literal" && term.datatype.value === type.datatype, "exact");
       case "iri":
-        return term.termType === "NamedNode";
+        return when(term.termType === "NamedNode", "iri");
       case "iriOnly":
-        return term.termType === "NamedNode" && this.accepts(term, type.value);
+        return term.termType === "NamedNode" ? this.fit(term, type.value) : undefined;
       case "term":
-        return true;
+        return "anything";
       case "enum":
-        return type.values.some((value) => sameTerm(term, value));
-      case "list":
-        return isNil(term) || follow(this.dataset, FIRST, [term], false).length > 0;
-      case "union":
-        return type.members.some((member) => this.accepts(term, member));
-      case "shape":
-        return (
-          isNode(term) && hasTargetClass(term, shapeNamed(this.model, type.name), this.dataset)
+        return when(
+          type.values.some((value) => sameTerm(term, value)),
+          "exact",
         );
+      case "list":
+        return when(isNil(term) || follow(this.dataset, FIRST, [term], false).length > 0, "list");
+      case "union":
+        return this.choose(term, type.members)?.fit;
+      case "shape":
+        return targetFit(term, shapeNamed(this.model, type.name), this.dataset);
       case "inline":
-        return isNode(term) && hasTargetClass(term, type.shape, this.dataset);
+        return targetFit(term, type.shape, this.dataset);
       case "undescribed":
-        return false;
+        return undefined;
     }
   }
 
@@ -607,12 +624,26 @@ function dateTime(lexical: string, zoneRequired: boolean): Date | undefined {
 const isNode = (term: Term) => term.termType === "NamedNode" || term.termType === "BlankNode";
 const isNil = (term: Term) => term.termType === "NamedNode" && term.value === RDF + "nil";
 
-function hasTargetClass(node: Term, shape: ShapeModel, dataset: DatasetCore): boolean {
-  const { targetClasses } = shape;
-  return (
-    targetClasses.length === 0 ||
-    targetClasses.some((cls) => dataset.match(node, namedNode(RDF_TYPE), namedNode(cls)).size > 0)
+/**
+ * The ways a union member can claim a term, from the closest. A literal of the
+ * member's datatype, one of its enumerated values or a node of its target class
+ * is exact. The rest say less each: that the term is a list, an IRI, a node, or
+ * nothing at all.
+ */
+const FITS = ["exact", "list", "iri", "node", "anything"] as const;
+type Fit = (typeof FITS)[number];
+
+function targetFit(
+  term: Term,
+  { targetClasses }: ShapeModel,
+  dataset: DatasetCore,
+): Fit | undefined {
+  if (!isNode(term)) return undefined;
+  if (targetClasses.length === 0) return "node";
+  const typed = targetClasses.some(
+    (cls) => dataset.match(term, namedNode(RDF_TYPE), namedNode(cls)).size > 0,
   );
+  return typed ? "exact" : undefined;
 }
 
 function sameTerm(term: Term, value: EnumValue): boolean {

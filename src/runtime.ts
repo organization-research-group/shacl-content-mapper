@@ -13,6 +13,7 @@ import { shapeNamed } from "./ir.ts";
 import type {
   EnumValue,
   Model,
+  NamedShape,
   Path,
   Property,
   Representation,
@@ -42,14 +43,72 @@ export interface Shape<T> {
   all(dataset: DatasetCore): T[];
 }
 
-export class ShapeError extends Error {
-  override name = "ShapeError";
+/** A step from an object to one of its values: a property name, or a position in an RDF list. */
+export type PathSegment = string | number;
+
+/** A value that does not fit its shape. */
+interface Cause {
+  /** The node that has the value. */
+  readonly node: Term;
+  /** The shape that describes `node`: its name, or `null` for a blank-node shape. */
+  readonly shape: string | null;
+  /** The way to the value from the node that was to be mapped. It ends in a property of `node`, or a list position in one. */
+  readonly path: readonly PathSegment[];
+  readonly reason: string;
 }
+
+/** Why a node could not be mapped. */
+export class ShapeError extends Error implements Cause {
+  override name = "ShapeError";
+  /** The node that was to be mapped. */
+  readonly root: Term;
+  readonly node: Term;
+  readonly shape: string | null;
+  readonly path: readonly PathSegment[];
+  readonly reason: string;
+
+  constructor(root: Term, { node, shape, path, reason }: Cause) {
+    // What is wrong is said from the node that has the value, then from the root where that is another.
+    const own = path.slice(path.map((segment) => typeof segment).lastIndexOf("string"));
+    const from =
+      own.length < path.length ? ` (${pathText(path).slice(1)} of ${describeTerm(root)})` : "";
+    super(
+      `${shape ?? "(anonymous shape)"}${pathText(own)} of ${describeTerm(node)}: ${reason}${from}`,
+    );
+    this.root = root;
+    this.node = node;
+    this.shape = shape;
+    this.path = path;
+    this.reason = reason;
+  }
+}
+
+/** Thrown where a value does not fit, and caught where the node it stops was asked for. */
+class Failure {
+  readonly cause: Cause;
+  constructor(cause: Cause) {
+    this.cause = cause;
+  }
+}
+
+/** `.part[0]["ex:alias"]` */
+const pathText = (path: readonly PathSegment[]) =>
+  path
+    .map((segment) =>
+      typeof segment === "string" && IDENTIFIER.test(segment)
+        ? `.${segment}`
+        : `[${JSON.stringify(segment)}]`,
+    )
+    .join("");
+const IDENTIFIER = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 
 const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDF_TYPE = RDF + "type";
 const FIRST: Path = { kind: "predicate", iri: RDF + "first" };
 const REST: Path = { kind: "predicate", iri: RDF + "rest" };
+
+/** Stops the mapping: a value of the property being read does not fit. */
+type Fail = (reason: string) => never;
 
 /** What a shape makes of a node: the two fields every such object has, then one per property. */
 type Mapped = { $shape: string | null; $node: Term; [property: string]: unknown };
@@ -69,14 +128,13 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
         iri: shape.iri,
         targetClasses: shape.targetClasses,
         from: (dataset, node) =>
-          new Mapping(model, dataset).object(
+          new Mapping(model, dataset).root(
             shape,
-            shape.name,
             typeof node === "string" ? namedNode(node) : node,
           ),
         all(dataset) {
           const mapping = new Mapping(model, dataset);
-          return targets(shape, dataset).map((node) => mapping.object(shape, shape.name, node));
+          return targets(shape, dataset).map((node) => mapping.root(shape, node));
         },
       },
     ]),
@@ -100,14 +158,26 @@ class Mapping {
   private readonly model: Model;
   private readonly dataset: DatasetCore;
   private readonly objects = new Map<ShapeModel, Map<string, Mapped>>();
+  /** From the root to the value being read. */
+  private readonly path: PathSegment[] = [];
 
   constructor(model: Model, dataset: DatasetCore) {
     this.model = model;
     this.dataset = dataset;
   }
 
+  /** Maps a node that was asked for. */
+  root(shape: NamedShape, node: Term): Mapped {
+    this.path.length = 0;
+    try {
+      return this.object(shape, shape.name, node);
+    } catch (thrown) {
+      throw thrown instanceof Failure ? new ShapeError(node, thrown.cause) : thrown;
+    }
+  }
+
   /** The object `shape` makes of `node`, with every property read. */
-  object(shape: ShapeModel, name: string | null, node: Term): Mapped {
+  private object(shape: ShapeModel, name: string | null, node: Term): Mapped {
     const ofShape = this.objects.get(shape) ?? new Map<string, Mapped>();
     this.objects.set(shape, ofShape);
     const existing = ofShape.get(termKey(node));
@@ -119,21 +189,24 @@ class Mapping {
     mapped.add(made);
     // Registered before its properties are read, so that a cycle ends here.
     ofShape.set(termKey(node), made);
-    for (const property of shape.properties) made[property.name] = this.read(property, name, node);
+    const fail: Fail = (reason) => {
+      throw new Failure({ node, shape: name, path: [...this.path], reason });
+    };
+    for (const property of shape.properties) {
+      this.path.push(property.name);
+      made[property.name] = this.read(property, node, fail);
+      this.path.pop();
+    }
     return made;
   }
 
-  private read(property: Property, shape: string | null, node: Term): unknown {
-    const { path, cardinality, value } = property;
-    const where = `${shape ?? "(anonymous shape)"}.${property.name} of ${describeTerm(node)}`;
+  private read({ path, cardinality, value }: Property, node: Term, fail: Fail): unknown {
     const terms = follow(this.dataset, path, [node], false);
     const expect = (min: number, max: number) => {
       if (terms.length < min || terms.length > max)
-        throw new ShapeError(
-          `${where}: expected ${describeCount(min, max)}, found ${terms.length}`,
-        );
+        fail(`expected ${describeCount(min, max)}, found ${terms.length}`);
     };
-    const values = () => terms.map((term) => this.convert(term, value, where));
+    const values = () => terms.map((term) => this.convert(term, value, fail));
     switch (cardinality.kind) {
       case "one":
         expect(1, 1);
@@ -147,39 +220,37 @@ class Mapping {
     }
   }
 
-  private convert(term: Term, type: ValueType, where: string): unknown {
-    const mismatch = () =>
-      new ShapeError(`${where}: ${describeTerm(term)} is not ${this.expected(type)}`);
+  private convert(term: Term, type: ValueType, fail: Fail): unknown {
+    const mismatch = () => fail(`${describeTerm(term)} is not ${this.expected(type)}`);
     switch (type.kind) {
       case "literal":
-        if (term.termType !== "Literal" || term.datatype.value !== type.datatype) throw mismatch();
-        return literalValue(term, type.as, where);
+        if (term.termType !== "Literal" || term.datatype.value !== type.datatype) return mismatch();
+        return literalValue(term, type.as, fail);
       case "iri":
-        if (term.termType !== "NamedNode") throw mismatch();
+        if (term.termType !== "NamedNode") return mismatch();
         return term.value;
       case "iriOnly":
-        if (term.termType !== "NamedNode")
-          throw new ShapeError(`${where}: ${describeTerm(term)} is not an IRI`);
-        return this.convert(term, type.value, where);
+        if (term.termType !== "NamedNode") return fail(`${describeTerm(term)} is not an IRI`);
+        return this.convert(term, type.value, fail);
       case "term":
         return term;
       case "enum": {
         if (term.termType === "Literal") {
           const literals = type.values.filter((value) => value.kind === "literal");
           const match = literals.find((value) => sameTerm(term, value));
-          if (match) return literalValue(term, match.as, where);
+          if (match) return literalValue(term, match.as, fail);
         } else if (type.values.some((value) => sameTerm(term, value))) return term.value;
-        throw mismatch();
+        return mismatch();
       }
       case "shape":
-        if (!isNode(term)) throw mismatch();
+        if (!isNode(term)) return mismatch();
         return this.object(shapeNamed(this.model, type.name), type.name, term);
       case "inline":
-        if (!isNode(term)) throw mismatch();
+        if (!isNode(term)) return mismatch();
         return this.object(type.shape, null, term);
       case "undescribed":
         // Nothing says what the value should be, so no term fits.
-        throw mismatch();
+        return mismatch();
       case "list": {
         const members: unknown[] = [];
         const cells = new Set<string>();
@@ -192,17 +263,19 @@ class Mapping {
             otherFirsts.length + otherRests.length > 0 ||
             cells.has(termKey(cell))
           )
-            throw new ShapeError(`${where}: ${describeTerm(term)} is not a well-formed RDF list`);
+            return fail(`${describeTerm(term)} is not a well-formed RDF list`);
           cells.add(termKey(cell));
-          members.push(this.convert(first, type.member, where));
+          this.path.push(members.length);
+          members.push(this.convert(first, type.member, fail));
+          this.path.pop();
           cell = rest;
         }
         return members;
       }
       case "union": {
         const member = type.members.find((candidate) => this.accepts(term, candidate));
-        if (!member) throw mismatch();
-        return this.convert(term, member, where);
+        if (!member) return mismatch();
+        return this.convert(term, member, fail);
       }
     }
   }
@@ -333,27 +406,25 @@ const distinct = (terms: Term[]) => [
   ...new Map(terms.map((term) => [termKey(term), term])).values(),
 ];
 
-function literalValue(term: Literal, as: Representation, where: string): unknown {
-  const invalid = (what: string) =>
-    new ShapeError(`${where}: ${describeTerm(term)} is not a valid ${what}`);
+function literalValue(term: Literal, as: Representation, fail: Fail): unknown {
+  const invalid = (what: string) => fail(`${describeTerm(term)} is not a valid ${what}`);
   switch (as) {
     case "string":
       return term.value;
     case "integer":
     case "decimal":
     case "double":
-      if (!NUMBER[as].test(term.value)) throw invalid("number");
+      if (!NUMBER[as].test(term.value)) return invalid("number");
       // XSD writes the infinities as INF.
       return Number(term.value.replace("INF", "Infinity"));
     case "boolean":
       if (term.value === "true" || term.value === "1") return true;
       if (term.value === "false" || term.value === "0") return false;
-      throw invalid("boolean");
+      return invalid("boolean");
     case "dateTime":
     case "dateTimeStamp": {
       const date = dateTime(term.value, as === "dateTimeStamp");
-      if (!date) throw invalid("date");
-      return date;
+      return date ?? invalid("date");
     }
     case "langString":
       return { value: term.value, language: term.language } satisfies LangString;

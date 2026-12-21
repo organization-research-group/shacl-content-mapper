@@ -73,6 +73,64 @@ test("a node is mapped in full, so one it leads to that does not fit fails it", 
     assert.equal(descriptor.get, undefined);
 });
 
+test("a ShapeError says which node was asked for, and where the value that does not fit is", () => {
+  const failure = (turtle: string) => {
+    const store = data(`ex:w ex:label "Gear" ; ex:status "final" . ${turtle}`);
+    try {
+      WidgetShape.from(store, `${EX}w`);
+    } catch (error) {
+      assert.ok(error instanceof ShapeError);
+      const { root, node, shape, path, reason, message } = error;
+      return {
+        root: root.value,
+        node: node.termType === "BlankNode" ? "_:" : node.value,
+        shape,
+        path,
+        reason,
+        message,
+      };
+    }
+    assert.fail("mapped");
+  };
+  assert.deepEqual(failure(`ex:w ex:weight "heavy" .`), {
+    root: `${EX}w`,
+    node: `${EX}w`,
+    shape: "WidgetShape",
+    path: ["weight"],
+    reason: `"heavy"^^<http://www.w3.org/2001/XMLSchema#string> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#decimal>`,
+    message: `WidgetShape.weight of <${EX}w>: "heavy"^^<http://www.w3.org/2001/XMLSchema#string> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#decimal>`,
+  });
+  // Through a set, then to the third member of a list.
+  const tooth = `ex:w ex:part ex:w2 . ex:w2 ex:label "Tooth" ; ex:status "draft"`;
+  assert.deepEqual(
+    failure(`${tooth} ; ex:makers ( ex:ada ex:ada ex:bo ) . ex:ada ex:name "Ada" .`),
+    {
+      root: `${EX}w`,
+      node: `${EX}bo`,
+      shape: "MakerShape",
+      path: ["part", "makers", 2, "fullName"],
+      reason: "expected exactly 1 value(s), found 0",
+      message: `MakerShape.fullName of <${EX}bo>: expected exactly 1 value(s), found 0 (part.makers[2].fullName of <${EX}w>)`,
+    },
+  );
+  // A member of a list, and a property that is not an identifier.
+  assert.partialDeepStrictEqual(failure(`ex:w ex:steps ( "cut" 2 ) .`), {
+    path: ["steps", 1],
+    message: `WidgetShape.steps[1] of <${EX}w>: "2"^^<http://www.w3.org/2001/XMLSchema#integer> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#string>`,
+  });
+  assert.partialDeepStrictEqual(failure(`ex:w ex:maker ex:m . ex:m ex:name "Ada" ; ex:alias 1 .`), {
+    path: ["maker", "ex:alias"],
+    message: `MakerShape["ex:alias"] of <${EX}m>: "1"^^<http://www.w3.org/2001/XMLSchema#integer> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#string> (maker["ex:alias"] of <${EX}w>)`,
+  });
+  // A blank-node shape has no name.
+  assert.partialDeepStrictEqual(failure(`ex:w ex:origin [] .`), {
+    node: "_:",
+    shape: null,
+    path: ["origin", "country"],
+    reason: "expected exactly 1 value(s), found 0",
+  });
+});
+
 test("from maps the node it is given, and all maps each target once", () => {
   const parsedTargets = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .

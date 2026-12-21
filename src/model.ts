@@ -63,8 +63,6 @@ const INERT = [
 ];
 /** What is read of a property shape beside its value type: where its values are, and how many there may be. */
 const OF_PROPERTY = ["path", "minCount", "maxCount"];
-/** What is read of the property shape nested in another to say that its values are lists. */
-const OF_LIST_MEMBERS = ["path"];
 
 export function buildModel({ content, store, nodeRange, objectRange }: ParsedTurtle): Model {
   const nn = DataFactory.namedNode;
@@ -99,6 +97,11 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     objects(node, SH + "property").filter(
       (each) => !["true", "1"].includes(object(each, SH + "deactivated")?.value ?? ""),
     );
+  /** How many values a property shape allows. */
+  const counts = (node: Term) => ({
+    min: Number(object(node, SH + "minCount")?.value ?? 0),
+    max: Number(object(node, SH + "maxCount")?.value ?? Infinity),
+  });
   /** The values of a constraint that count. */
   const values = (node: Term, predicate: string) =>
     predicate === SH + "property" ? properties(node) : objects(node, predicate);
@@ -215,10 +218,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       return {
         name: first ? name : unique(name, taken),
         path,
-        cardinality: cardinality(
-          Number(object(propertyShape, SH + "minCount")?.value ?? 0),
-          Number(object(propertyShape, SH + "maxCount")?.value ?? Infinity),
-        ),
+        cardinality: cardinality(counts(propertyShape)),
         value: type,
         untyped: [...new Set(omitted)].sort(),
         source,
@@ -297,8 +297,12 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     const { by, constraint } = decided;
     switch (by) {
       case "members": {
-        const member = described(constraint, OF_LIST_MEMBERS);
-        return { type: { kind: "list", member: member.type }, omitted: member.omitted };
+        const member = described(constraint, OF_PROPERTY);
+        const { min, max } = counts(constraint);
+        return {
+          type: { kind: "list", member: member.type, min, max: Number.isFinite(max) ? max : null },
+          omitted: member.omitted,
+        };
       }
       case "node": {
         const missing = undescribed(constraint, objectRange(node, SH + "node", constraint));
@@ -423,7 +427,7 @@ const exactly = (type: ValueType): Described => ({ type, omitted: [] });
 /** Stands among the omitted constraints for one that contains itself. */
 const RECURSIVE = "a constraint that refers to itself";
 
-function cardinality(min: number, max: number): Cardinality {
+function cardinality({ min, max }: { min: number; max: number }): Cardinality {
   if (max === 1)
     return min === 1
       ? { kind: "one" }

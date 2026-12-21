@@ -232,12 +232,16 @@ test("a nested property with the list-member path makes the value a list", () =>
   assert.deepEqual(property("steps").value, {
     kind: "list",
     member: { kind: "literal", datatype: `${XSD}string`, as: "string" },
+    min: 0,
+    max: null,
   });
   assert.deepEqual(property("steps").cardinality, { kind: "optional" });
   assert.deepEqual(property("steps").untyped, [], "the nested sh:property is accounted for");
   assert.deepEqual(property("makers").value, {
     kind: "list",
     member: { kind: "shape", name: "MakerShape" },
+    min: 0,
+    max: null,
   });
 });
 
@@ -276,7 +280,7 @@ test("nested properties make an inline shape when nothing else decides the type"
   );
 });
 
-test("what is not read at each level is recorded: other node kinds, and counts that are not a property's own", () => {
+test("what is not read at each level is recorded: other node kinds, and counts on a member of sh:or", () => {
   const { shapes } = model(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
     @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
@@ -291,10 +295,14 @@ test("what is not read at each level is recorded: other node kinds, and counts t
     [
       ["term", ["sh:nodeKind"]],
       ["iri", []],
-      ["list", ["sh:maxCount", "sh:minCount"]],
+      ["list", []],
       ["union", ["sh:minCount", "sh:nodeKind"]],
     ],
   );
+  // The counts on the members of a list are the list's own.
+  const list = shapes["S" as ShapeName]?.properties[2]?.value;
+  assert.ok(list?.kind === "list");
+  assert.deepEqual([list.min, list.max], [1, 3]);
 });
 
 test("a deactivated property shape is left out, also where it would make a value a list", () => {
@@ -315,7 +323,7 @@ test("a deactivated property shape is left out, also where it would make a value
     shapes["S" as ShapeName]?.properties.map((each) => [each.name, each.value, each.untyped]),
     [
       ["a", string, []],
-      ["c", { kind: "list", member: string }, []],
+      ["c", { kind: "list", member: string, min: 0, max: null }, []],
     ],
   );
 });
@@ -452,7 +460,15 @@ test("a constraint that contains itself ends in a term, and one used twice is wo
         { kind: "union", members: [{ kind: "union", members: [term, s] }, s] },
         [recursive, "sh:pattern"],
       ],
-      list: [{ kind: "list", member: { kind: "list", member: term } }, [recursive]],
+      list: [
+        {
+          kind: "list",
+          member: { kind: "list", member: term, min: 0, max: null },
+          min: 0,
+          max: null,
+        },
+        [recursive],
+      ],
       // Not a loop: the same constraint under two properties.
       first: [{ kind: "union", members: [string, s] }, ["sh:pattern"]],
       second: [{ kind: "union", members: [string, s] }, ["sh:pattern"]],

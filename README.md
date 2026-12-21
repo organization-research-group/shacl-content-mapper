@@ -114,7 +114,7 @@ raises a `ShapeError` at the property that is wrong.
 | `sh:datatype`, anything else                   | RDF/JS `Literal`                              | datatype                                       |
 | `sh:node`                                      | the shape's interface                         | value is an IRI or blank node                  |
 | `sh:or`, `sh:xone`                             | union                                         | the member with the closest claim to the value |
-| nested `sh:property` with the list-member path | `readonly T[]`, in list order                 | well-formed list, each member                  |
+| nested `sh:property` with the list-member path | `readonly T[]`, in list order                 | well-formed list, members, their count         |
 | `sh:in`                                        | union of literal types                        | membership                                     |
 | `sh:class`                                     | the one shape targeting the class, else `IRI` | term kind                                      |
 | `sh:nodeKind sh:IRI`                           | `IRI`                                         | value is an IRI                                |
@@ -235,6 +235,12 @@ sh:property [
 ```
 
 That gives `authorList: readonly PersonShape[] | undefined`, in list order.
+
+`sh:minCount` and `sh:maxCount` on the nested property shape count the
+distinct members of the list, as SHACL counts value nodes. `( :ada :ada )`
+comes back as two entries and counts as one: it passes `sh:maxCount 1` and
+fails `sh:minCount 2`. A property with no list is not checked this way. An
+empty list is.
 
 ### Unions
 

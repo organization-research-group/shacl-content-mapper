@@ -795,6 +795,53 @@ test("an RDF list is read in order, duplicates included", () => {
   );
 });
 
+test("counts on the members of a list count its distinct terms", () => {
+  const members = "sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )";
+  const counted = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+    ex:TeamShape a sh:NodeShape ;
+      sh:property [ sh:path ex:lead ; sh:maxCount 1 ; sh:property [ ${members} ; sh:nodeKind sh:IRI ; sh:maxCount 1 ] ] ;
+      sh:property [ sh:path ex:pair ; sh:maxCount 1 ; sh:property [ ${members} ; sh:nodeKind sh:IRI ; sh:minCount 2 ] ] ;
+      sh:property [ sh:path ex:score ; sh:maxCount 1 ;
+        sh:property [ ${members} ; sh:datatype xsd:decimal ; sh:minCount 2 ; sh:maxCount 3 ] ] .`);
+  assert.ok(counted.ok);
+  const { TeamShape } = instantiate(buildModel(counted.turtle));
+  assert.ok(TeamShape);
+  const team = (turtle: string) => TeamShape.from(data(`ex:t ${turtle} .`), `${EX}t`) as any;
+
+  // A member that is repeated is one value node, and both entries are returned.
+  assert.deepEqual(team(`ex:lead ( ex:ada ex:ada )`).lead, [`${EX}ada`, `${EX}ada`]);
+  assert.throws(
+    () => team(`ex:lead ( ex:ada ex:bo )`),
+    /TeamShape\.lead of <.*t>: expected at most 1 distinct list member\(s\), found 2$/,
+  );
+  assert.throws(
+    () => team(`ex:pair ( ex:ada ex:ada )`),
+    /TeamShape\.pair of <.*t>: expected at least 2 distinct list member\(s\), found 1$/,
+  );
+  // No list is not an empty list: only the property's own counts apply to it.
+  assert.equal(team(`ex:lead ( ex:ada )`).pair, undefined);
+  assert.throws(
+    () => team(`ex:pair ()`),
+    /expected at least 2 distinct list member\(s\), found 0$/,
+  );
+  assert.deepEqual(team(`ex:lead ()`).lead, []);
+
+  // Terms are counted, not the values they become.
+  assert.deepEqual(team(`ex:score ( 1.0 1.00 )`).score, [1, 1]);
+  assert.throws(
+    () => team(`ex:score ( 1.0 2.0 3.0 4.0 )`),
+    /expected 2 to 3 distinct list members, found 4$/,
+  );
+  // The count comes first, so a member that would not convert is not reached.
+  assert.throws(() => team(`ex:pair ( "ada" )`), /found 1$/);
+  assert.throws(
+    () => team(`ex:pair ( "ada" ex:bo )`),
+    /TeamShape\.pair\[0\] of <.*t>: .* is not an IRI/,
+  );
+});
+
 test("paths yield each reachable node once, and closures terminate on cycles", () => {
   const pathsParsed = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .

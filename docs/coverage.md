@@ -33,7 +33,7 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 - [x] Alternative paths
 - [x] `sh:zeroOrMorePath`, `sh:oneOrMorePath`, `sh:zeroOrOnePath`
 - [x] RDF lists as ordered arrays
-- [ ] `sh:minCount`, `sh:maxCount` on the members of a list
+- [x] `sh:minCount`, `sh:maxCount` on the members of a list count its distinct members, so one that is repeated counts once
 
 A list is recognised by a nested property shape whose path is
 `( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`, which types the members. It
@@ -88,8 +88,8 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 - [x] A numeric member of `sh:in` is a literal type when finite, and `number` for `INF`, `NaN` and overflow
 
 Property doc comments list constraints omitted from the type, including
-extra values of a deciding constraint. Node kinds other than `sh:IRI` and
-counts on list members are listed too, until they are checked.
+extra values of a deciding constraint. Node kinds other than `sh:IRI` are
+listed too, until they are checked.
 
 ## External validation
 

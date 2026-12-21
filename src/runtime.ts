@@ -377,7 +377,7 @@ class Mapping {
         // Nothing says what the value should be, so no term fits.
         return mismatch();
       case "list": {
-        const members: unknown[] = [];
+        const members: Term[] = [];
         const cells = new Set<string>();
         for (let cell = term; !isNil(cell);) {
           const [first, ...otherFirsts] = follow(this.dataset, FIRST, [cell], false);
@@ -390,15 +390,24 @@ class Mapping {
           )
             return fail(`${describeTerm(term)} is not a well-formed RDF list`);
           cells.add(termKey(cell));
-          members.push(
-            this.convert(first, type.member, {
-              entry: place.entry,
-              path: [...place.path, members.length],
-            }),
-          );
+          members.push(first);
           cell = rest;
         }
-        return Object.freeze(members);
+        // SHACL counts value nodes, which are a set: a member that is repeated is one.
+        const distinct = new Set(members.map(termKey)).size;
+        const max = type.max ?? Infinity;
+        if (distinct < type.min || distinct > max)
+          fail(
+            `expected ${describeCount(type.min, max, "distinct list member")}, found ${distinct}`,
+          );
+        return Object.freeze(
+          members.map((member, position) =>
+            this.convert(member, type.member, {
+              entry: place.entry,
+              path: [...place.path, position],
+            }),
+          ),
+        );
       }
       case "union": {
         // The choice is not gone back on: a value that then does not fit the member fails.
@@ -654,13 +663,13 @@ function sameTerm(term: Term, value: EnumValue): boolean {
   );
 }
 
-function describeCount(min: number, max: number): string {
-  if (min === max) return `exactly ${min} value(s)`;
+function describeCount(min: number, max: number, of = "value"): string {
+  if (min === max) return `exactly ${min} ${of}(s)`;
   return max === Infinity
-    ? `at least ${min} value(s)`
+    ? `at least ${min} ${of}(s)`
     : min === 0
-      ? `at most ${max} value(s)`
-      : `${min} to ${max} values`;
+      ? `at most ${max} ${of}(s)`
+      : `${min} to ${max} ${of}s`;
 }
 
 function describeTerm(term: Term): string {

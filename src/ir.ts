@@ -67,8 +67,8 @@ export type ValueType =
    * describe. `name` is what the shape would have been exported as.
    */
   | { kind: "undescribed"; iri: string; name: string; source?: Range }
-  /** An `rdf:List`, read in order */
-  | { kind: "list"; member: ValueType }
+  /** An `rdf:List`, read in order. `min` and `max` bound how many distinct members it has. */
+  | { kind: "list"; member: ValueType; min: number; max: number | null }
   /** `sh:or`, `sh:xone` */
   | { kind: "union"; members: ValueType[] }
   /** `sh:in` */

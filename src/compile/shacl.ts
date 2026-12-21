@@ -1,4 +1,15 @@
 // SHACL shapes graph -> model. The only place that interprets SHACL.
+//
+// `reference` builds a named shape, and `shapeBody` its properties. What the
+// values of a property are is worked out by `describeValue`, in four steps:
+//
+//   selectConstraint    which of the constraints decides the type
+//   typeFromConstraint  the type that one gives
+//   applyNodeKind       what `sh:nodeKind` makes of that type
+//   omittedConstraints  the constraints that the type does not express
+//
+// The second step calls back into `reference`, `shapeBody` and
+// `describeValue` for the shapes and constraints nested in the one selected.
 
 import type { Term } from "@rdfjs/types";
 import { booleanOf, numberOf } from "../ir.ts";
@@ -287,7 +298,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     const given = new Set(["$shape", "$node", "toJSON"]);
     const taken = new Set([...given, ...named.map((each) => each.name)]);
     const built = named.map(({ propertyShape, path, name, source }): Property => {
-      const { type, omitted } = described(propertyShape, OF_PROPERTY);
+      const { type, omitted } = describeValue(propertyShape, OF_PROPERTY);
       const first = !given.has(name);
       given.add(name);
       return {
@@ -313,41 +324,28 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
    * to. Each is looked at once, so the type and the list of what it leaves
    * out cannot disagree. `read` names what the caller reads of the node itself.
    */
-  function described(node: Term, read: readonly string[] = []): Described {
-    return expand(node, () => constraints(node, read));
-  }
-
-  function constraints(node: Term, read: readonly string[]): Described {
-    const decided = deciding(node);
-    const nodeKinds = NODE_KINDS.get(object(node, SH + "nodeKind")?.value ?? "");
-    // A node kind that SHACL does not define is not checked.
-    const used = new Set(
-      [...INERT, ...read, ...(nodeKinds ? ["nodeKind"] : [])].map((local) => SH + local),
-    );
-    const own = predicates(node)
-      .filter((predicate) => predicate.startsWith(SH) && !used.has(predicate))
-      .filter(
-        (predicate) => values(node, predicate).length > (decided ? spent(decided, predicate) : 0),
-      )
-      .map((predicate) => `sh:${predicate.slice(SH.length)}`);
-    const { type, omitted } = decided ? constrained(node, decided) : exactly({ kind: "term" });
-    if (!nodeKinds) return { type, omitted: [...own, ...omitted] };
-    // Alone, sh:nodeKind makes the value the term itself. Beside another
-    // constraint it leaves the type as it is and adds a check.
-    const narrowed: ValueType =
-      type.kind === "term"
-        ? { kind: "nodeKind", of: nodeKinds }
-        : type.kind === "nodeKind"
-          ? { kind: "nodeKind", of: type.of.filter((each) => nodeKinds.includes(each)) }
-          : { kind: "only", of: nodeKinds, value: type };
-    return { type: narrowed, omitted: [...own, ...omitted] };
+  function describeValue(node: Term, read: readonly string[] = []): Described {
+    return expand(node, () => {
+      const selected = selectConstraint(node);
+      // A node kind that SHACL does not define is not checked, so it is left among the omitted.
+      const nodeKinds = NODE_KINDS.get(object(node, SH + "nodeKind")?.value ?? "");
+      const own = omittedConstraints(node, selected, nodeKinds ? [...read, "nodeKind"] : read);
+      // With no constraint to decide it, a value is any term.
+      const { type, omitted } = selected
+        ? typeFromConstraint(node, selected)
+        : exactly({ kind: "term" });
+      return {
+        type: nodeKinds ? applyNodeKind(type, nodeKinds) : type,
+        omitted: [...own, ...omitted],
+      };
+    });
   }
 
   /**
    * The constraint that decides the value type of a property shape or a member
    * of `sh:or`: the first one present, in this order. The others are not read.
    */
-  function deciding(node: Term): Deciding | undefined {
+  function selectConstraint(node: Term): Deciding | undefined {
     const nested = properties(node);
     // Paths yield sets, so a list is recognised by its shape and read in order.
     const members = nested.find((each) => {
@@ -367,13 +365,38 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     if (nested.length > 0) return { by: "properties" };
   }
 
-  /** The value type that the deciding constraint gives, without regard to `sh:nodeKind`. */
-  function constrained(node: Term, decided: Deciding): Described {
-    if (decided.by === "properties") return exactly({ kind: "inline", shape: shapeBody(node) });
-    const { by, constraint } = decided;
+  /**
+   * The `sh:` predicates of a node that are left unused at this level: not
+   * inert, not read by the caller, and with more values than the selected
+   * constraint accounts for. What is nested in the selected constraint
+   * reports its own.
+   */
+  function omittedConstraints(
+    node: Term,
+    selected: Deciding | undefined,
+    read: readonly string[],
+  ): string[] {
+    const used = new Set([...INERT, ...read].map((local) => SH + local));
+    return predicates(node)
+      .filter((predicate) => predicate.startsWith(SH) && !used.has(predicate))
+      .filter(
+        (predicate) =>
+          values(node, predicate).length > (selected ? consumedCount(selected, predicate) : 0),
+      )
+      .map((predicate) => `sh:${predicate.slice(SH.length)}`);
+  }
+
+  /**
+   * The value type that the selected constraint gives, without regard to
+   * `sh:nodeKind`, and what the shapes and constraints nested in it leave out.
+   */
+  function typeFromConstraint(node: Term, selected: Deciding): Described {
+    // Every nested property shape that is in force, as one anonymous shape.
+    if (selected.by === "properties") return exactly({ kind: "inline", shape: shapeBody(node) });
+    const { by, constraint } = selected;
     switch (by) {
       case "members": {
-        const member = described(constraint, OF_PROPERTY);
+        const member = describeValue(constraint, OF_PROPERTY);
         return {
           type: { kind: "list", member: member.type, ...counts(constraint) },
           omitted: member.omitted,
@@ -390,9 +413,9 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
             const missing = undescribed(member, objectRange(cell, RDF + "first", member));
             if (missing) return exactly(missing);
             // A nested property may be there to make the member a list, not a shape.
-            const shape = isNodeShape(member) && deciding(member)?.by !== "members";
+            const shape = isNodeShape(member) && selectConstraint(member)?.by !== "members";
             // A node shape has properties of its own to say what they leave out.
-            return shape ? reference(member) : described(member);
+            return shape ? reference(member) : describeValue(member);
           }),
         );
         const [only, ...others] = members.map((member) => member.type);
@@ -452,16 +475,38 @@ type Deciding =
   | { by: "members" | "node" | "or" | "xone" | "in" | "datatype" | "class"; constraint: Term }
   | { by: "properties" };
 
-/** How many values of a predicate the deciding constraint accounts for. */
-function spent(decided: Deciding, predicate: string): number {
-  switch (decided.by) {
+/**
+ * How many values of a predicate the selected constraint accounts for. Any
+ * more than that are left out of the type.
+ */
+function consumedCount(selected: Deciding, predicate: string): number {
+  switch (selected.by) {
     case "properties":
+      // All of them make up the one inline shape.
       return predicate === SH + "property" ? Infinity : 0;
     case "members":
+      // The property shape that types the members, and no other.
       return predicate === SH + "property" ? 1 : 0;
     default:
       // Only one value of the deciding predicate is used.
-      return predicate === SH + decided.by ? 1 : 0;
+      return predicate === SH + selected.by ? 1 : 0;
+  }
+}
+
+/**
+ * What `sh:nodeKind` makes of a value type. Alone, it makes the value the
+ * term itself. A type that is already a kind of term keeps the kinds that
+ * both allow. Beside any other constraint the type stays as it is, and the
+ * kind of term is checked when a value is read.
+ */
+function applyNodeKind(type: ValueType, kinds: NodeKind[]): ValueType {
+  switch (type.kind) {
+    case "term":
+      return { kind: "nodeKind", of: kinds };
+    case "nodeKind":
+      return { kind: "nodeKind", of: type.of.filter((each) => kinds.includes(each)) };
+    default:
+      return { kind: "only", of: kinds, value: type };
   }
 }
 

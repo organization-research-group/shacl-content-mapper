@@ -1,5 +1,6 @@
 @prefix : <http://example.org/shapes#> .
 @prefix ex: <http://example.org/> .
+@prefix alt: <http://example.org/alt/> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
@@ -41,4 +42,8 @@
 :MakerShape
     a sh:NodeShape ;
     sh:targetClass ex:Maker ;
-    sh:property [ sh:path ex:name ; sh:name "Full name" ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] .
+    sh:property [ sh:path ex:name ; sh:name "Full name" ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    # Same local name three times: each is named by its predicate as written.
+    sh:property [ sh:path ex:alias ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path alt:alias ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path <http://example.org/other/alias> ; sh:datatype xsd:string ] .

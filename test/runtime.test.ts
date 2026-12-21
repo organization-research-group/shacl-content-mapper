@@ -29,7 +29,7 @@ test("accessors return what the generated types promise", () => {
     ex:w a ex:Widget ; ex:label "Gear" ; ex:weight 2.5 ; ex:tag "tandwiel"@nl ; ex:status "final" ;
       ex:size 3 ; ex:maker ex:m ; ex:part ex:w2 ; ex:origin [ ex:country "NL" ] ; ex:homepage <${EX}gear> .
     ex:w2 a ex:Widget ; ex:label "Tooth" ; ex:status "draft" .
-    ex:m a ex:Maker ; ex:name "Ada" .`);
+    ex:m a ex:Maker ; ex:name "Ada" ; ex:alias "A" ; <${EX}alt/alias> "B" .`);
   const w = widget(store, "w");
   assert.equal(w.$shape, "WidgetShape");
   assert.equal(w.label, "Gear");
@@ -38,6 +38,8 @@ test("accessors return what the generated types promise", () => {
   assert.equal(w.status, "final");
   assert.equal(w.size, 3);
   assert.equal(w.maker.fullName, "Ada");
+  assert.deepEqual(w.maker["ex:alias"], ["A"]);
+  assert.deepEqual(w.maker["alt:alias"], ["B"]);
   assert.equal(w.part[0].label, "Tooth");
   assert.equal(w.part[0].weight, undefined);
   assert.equal(w.origin.country, "NL");

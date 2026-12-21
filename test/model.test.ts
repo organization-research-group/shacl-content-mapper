@@ -101,6 +101,44 @@ test("names come from sh:name, and from the path when sh:name collides", () => {
   );
 });
 
+test("properties with the same local name are named by the predicate as written", () => {
+  assert.deepEqual(
+    small.shapes["MakerShape" as ShapeName]?.properties.map((p) => p.name),
+    ["fullName", "ex:alias", "alt:alias", "http://example.org/other/alias"],
+  );
+
+  /** Name -> predicate, for a shape with the given property shapes. */
+  const names = (propertyShapes: string) => {
+    const { shapes } = model(`
+      @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+      @prefix dc: <http://purl.org/dc/terms/> . @prefix schema: <http://schema.org/> .
+      ex:S a sh:NodeShape ; sh:property ${propertyShapes} .`);
+    return shapes["S" as ShapeName]?.properties.map((p) => [
+      p.name,
+      p.path.kind === "predicate" && p.path.iri,
+    ]);
+  };
+  const dc = ["dc:title", "http://purl.org/dc/terms/title"];
+  const schema = ["schema:title", "http://schema.org/title"];
+  // Whichever is written first, and wherever the shared name comes from.
+  assert.deepEqual(names(`[ sh:path dc:title ] , [ sh:path schema:title ]`), [dc, schema]);
+  assert.deepEqual(names(`[ sh:path schema:title ] , [ sh:path dc:title ]`), [schema, dc]);
+  assert.deepEqual(
+    names(`[ sh:path dc:title ; sh:name "name" ] , [ sh:path schema:title ; sh:name "name" ]`),
+    [dc, schema],
+  );
+  // A camel-cased name cannot be the same as one with a colon in it.
+  assert.deepEqual(
+    names(`[ sh:path dc:title ] , [ sh:path schema:title ] , [ sh:path ex:dcTitle ]`),
+    [dc, schema, ["dcTitle", "http://example.org/dcTitle"]],
+  );
+  // Only the same path twice is left to a number.
+  assert.deepEqual(names(`[ sh:path dc:title ] , [ sh:path dc:title ]`), [
+    dc,
+    ["dc:title2", dc[1]],
+  ]);
+});
+
 test("a property cannot be named toJSON, which the runtime defines", () => {
   const { shapes } = model(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .

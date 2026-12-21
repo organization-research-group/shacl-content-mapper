@@ -80,7 +80,7 @@ const INERT = [
 ];
 const UNREPORTED = new Set([...TYPED, ...INERT].map((local) => SH + local));
 
-export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Model {
+export function buildModel({ content, store, nodeRange, objectRange }: ParsedTurtle): Model {
   const nn = DataFactory.namedNode;
   const objects = (s: Term, p: string): Term[] => store.getObjects(s, nn(p), null);
   const object = (s: Term, p: string): Term | undefined => objects(s, p)[0];
@@ -143,6 +143,12 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
     };
   }
 
+  /** A predicate as the Turtle at `range` writes it: `dc:title`, or the IRI itself where that is written out. */
+  function written(range: Range | undefined, iri: string): string {
+    const token = range && content.slice(range.start, range.end);
+    return token && !token.startsWith("<") ? token : iri;
+  }
+
   function shapeBody(node: Term): Shape {
     const skipped: string[] = [];
     const candidates = objects(node, SH + "property")
@@ -164,7 +170,12 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
             parsed.kind === "predicate"
               ? objectRange(propertyShape, SH + "path", pathNode)
               : given && objectRange(propertyShape, SH + "name", given);
-          return [{ propertyShape, path: parsed, name: camelCase(name), source }];
+          // What the name gives way to, in turn, while another property has the same one.
+          const fallbacks =
+            parsed.kind === "predicate"
+              ? [camelCase(localName(parsed.iri)), written(source, parsed.iri)]
+              : [];
+          return [{ propertyShape, path: parsed, name: camelCase(name), fallbacks, source }];
         }
         const label =
           propertyShape.termType === "NamedNode"
@@ -176,17 +187,26 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
         return [];
       });
 
-    // Two properties with the same sh:name both fall back to the local name
-    // of their path where there is one, so the result does not depend on order.
+    // A name that two properties share gives way for both: to the local name
+    // of the path, and if that is shared as well, to the predicate as the
+    // Turtle writes it. The order of the property shapes then only decides
+    // between those still alike, such as two with the same path, which get a
+    // number.
+    const named = [0, 1].reduce(
+      (all, round) =>
+        all.map((each) =>
+          all.filter((other) => other.name === each.name).length > 1
+            ? { ...each, name: each.fallbacks[round] ?? each.name }
+            : each,
+        ),
+      candidates,
+    );
+
     const taken = new Set(["$shape", "$node", "toJSON"]);
-    const properties = candidates.map(({ propertyShape, path, name, source }): Property => {
-      const shared = candidates.filter((other) => other.name === name).length > 1;
+    const properties = named.map(({ propertyShape, path, name, source }): Property => {
       const value = valueType(propertyShape);
       return {
-        name: unique(
-          shared && path.kind === "predicate" ? camelCase(localName(path.iri)) : name,
-          taken,
-        ),
+        name: unique(name, taken),
         path,
         cardinality: cardinality(
           Number(object(propertyShape, SH + "minCount")?.value ?? 0),

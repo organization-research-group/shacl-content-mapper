@@ -43,7 +43,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 ### Names and documentation
 
 - [x] `sh:name` as the property name, else the path's local name
-- [x] Name collisions within a shape (both fall back to the path's local name)
+- [x] Name collisions within a shape (both fall back to the path's local name, then to the predicate as written, such as `dc:title`)
 - [x] `rdfs:label` of a node shape in its doc comment
 - [ ] `sh:description` in the property's doc comment
 - [ ] Language-tagged `sh:name` (the first literal is used)

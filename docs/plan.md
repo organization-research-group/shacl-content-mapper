@@ -7,13 +7,6 @@ of what is and is not supported.
 
 These come before anything new. One commit each, with tests.
 
-- **Colliding names.** When `dc:title` and `schema:title` are in one shape,
-  the first written becomes `title` and the other `title2`, so reordering the
-  Turtle swaps them. Name each by its predicate as written in `sh:path`
-  instead: `book["dc:title"]`, `book["schema:title"]`, and no `title`. That
-  cannot clash with a camel-cased name. A predicate written as a full IRI is
-  named by that IRI. Two property shapes with the same path still need a
-  number.
 - **`sh:nodeKind` beside other constraints.** It is ignored next to `sh:node`
   or `sh:or`, so a blank node is accepted where the shape says `sh:IRI`. Five
   property shapes in `org.shapes.ttl` do this, `:Author` and `:Publisher`

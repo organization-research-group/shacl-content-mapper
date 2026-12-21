@@ -20,6 +20,9 @@ test("types follow the SHACL constraints", () => {
     `readonly homepage: readonly $rt.IRI[];`, // name collision -> path local names
     `readonly docs: readonly $rt.IRI[];`,
     `readonly fullName: string;`, // sh:name "Full name"
+    `readonly "ex:alias": readonly string[];`, // same local name -> predicates as written
+    `readonly "alt:alias": readonly string[];`,
+    `readonly "http://example.org/other/alias": readonly string[];`,
     `readonly partOf: readonly WidgetShape[];`, // inverse path, named by sh:name
     `readonly makerName: string | undefined;`, // sequence path
     `readonly steps: readonly string[] | undefined;`, // RDF list of literals
@@ -58,7 +61,8 @@ test("every mapping links an identifier to the token it came from", () => {
       previousEnd = virtualStart + virtualLength;
       const identifier = text.slice(virtualStart, previousEnd);
       const token = source.slice(originalStart, originalStart + originalLength);
-      assert.match(identifier, /^[\p{L}_$][\p{L}\p{N}_$]*$/u);
+      // A property named by its predicate as written is a quoted key.
+      assert.match(identifier, /^([\p{L}_$][\p{L}\p{N}_$]*|"[^"]+")$/u);
       // A prefixed name, an <IRI>, the opening bracket of a blank node, or an sh:name literal.
       assert.match(
         token,
@@ -70,7 +74,13 @@ test("every mapping links an identifier to the token it came from", () => {
     const pairs = mappings.map(
       ([vs, vl, os, ol]) => `${text.slice(vs, vs + vl)} <- ${source.slice(os, os + ol)}`,
     );
-    if (name === "small.shapes.ttl") assert.ok(pairs.includes(`partOf <- "part of"`));
+    if (name === "small.shapes.ttl") {
+      assert.ok(pairs.includes(`partOf <- "part of"`));
+      assert.ok(pairs.includes(`"alt:alias" <- alt:alias`));
+      assert.ok(
+        pairs.includes(`"http://example.org/other/alias" <- <http://example.org/other/alias>`),
+      );
+    }
     if (name === "org.shapes.ttl") {
       assert.ok(pairs.includes("BookShape <- :BookShape"));
       assert.ok(pairs.includes("title <- dc:title"));

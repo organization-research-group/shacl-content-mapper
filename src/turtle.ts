@@ -23,6 +23,8 @@ export interface TurtleError {
 }
 
 export interface ParsedTurtle {
+  /** The source that the ranges are offsets into. */
+  content: string;
   store: Store;
   /** Where a node is declared: its token as a statement's subject, or the `[` of a blank node. */
   nodeRange(node: Term): Range | undefined;
@@ -133,6 +135,7 @@ export function parseTurtle(content: string): ParseResult {
   return {
     ok: true,
     turtle: {
+      content,
       store: new Store(quads),
       nodeRange: (node) => nodeRanges.get(key(node)),
       objectRange: (subject, predicate, object) =>

@@ -220,6 +220,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
         path,
         cardinality: cardinality(counts(propertyShape)),
         value: type,
+        description: object(propertyShape, SH + "description")?.value,
         untyped: [...new Set(omitted)].sort(),
         source,
       };

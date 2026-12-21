@@ -106,9 +106,12 @@ function properties(shape: Shape, indent: string): Fragment {
   return out;
 }
 
-function propertyDoc({ path, untyped }: Property): string {
-  const text = pathText(path);
-  return untyped.length > 0 ? `${text}. Not expressed in this type: ${untyped.join(", ")}` : text;
+function propertyDoc({ path, untyped, description }: Property): string {
+  const omitted = untyped.length > 0 ? `Not expressed in this type: ${untyped.join(", ")}` : "";
+  // Each part ends in a full stop that joins it to the next.
+  return [description?.trim().replace(/\.$/, ""), pathText(path), omitted]
+    .filter(Boolean)
+    .join(". ");
 }
 
 /** The path in SPARQL property path notation. */

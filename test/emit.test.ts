@@ -48,6 +48,21 @@ test("a number in sh:in is a literal type only when it is finite", () => {
   assert.ok(text.includes("readonly wrong: readonly (number)[];"), text);
 });
 
+test("sh:description comes first in a property's doc comment", () => {
+  const { text } =
+    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:a ; sh:description "The first letter.\\nOf several. */" ; sh:pattern "a" ] ;
+      sh:property [ sh:path ex:b ] .`);
+  assert.ok(
+    text.includes(
+      "/** The first letter. Of several. *\\/. <http://example.org/a>. Not expressed in this type: sh:pattern */",
+    ),
+    text,
+  );
+  assert.ok(text.includes("/** <http://example.org/b> */"), text);
+});
+
 test("a list whose members have a minimum is a tuple with a first member", () => {
   const members = "sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )";
   const { text } =

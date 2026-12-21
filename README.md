@@ -193,7 +193,7 @@ together. With both `sh:node` and `sh:class`, `sh:class` is not checked, and
 beside `sh:node` nested properties are not read. Only one value of the constraint is used: `sh:node ex:A, ex:B`
 gives the type of one shape. What is left out like this, and `sh:` constraints
 that are not supported, are named in the property's doc comment, so they show on
-hover.
+hover. The comment starts with the property's `sh:description`, if it has one.
 
 ### Names and paths
 

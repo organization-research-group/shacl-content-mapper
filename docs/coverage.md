@@ -49,7 +49,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 - [x] Distinct predicates with the same local name fall back to the predicate as written, such as `dc:title`
 - [x] Repeated properties are numbered with every name known, so a number is never another field's name
 - [x] `rdfs:label` of a node shape in its doc comment
-- [ ] `sh:description` in the property's doc comment
+- [x] `sh:description` in the property's doc comment, before its path
 - [ ] Language-tagged `sh:name` (the first literal is used)
 - [ ] `sh:order`, `sh:group`, `sh:defaultValue`
 

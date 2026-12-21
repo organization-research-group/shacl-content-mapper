@@ -94,6 +94,8 @@ export interface Property {
   path: Path;
   cardinality: Cardinality;
   value: ValueType;
+  /** `sh:description` */
+  description?: string;
   /** `sh:` constraints on the property shape that the type does not express. */
   untyped: string[];
   /** Where the name comes from: the predicate in `sh:path`, or the `sh:name` literal. */

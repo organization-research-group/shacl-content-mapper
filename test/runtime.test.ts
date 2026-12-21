@@ -349,6 +349,74 @@ test("objects, arrays and language strings cannot be changed, since roots share 
   assert.deepEqual([second.maker.fullName, second.maker["ex:alias"]], ["Ada", ["A"]]);
 });
 
+/** The dataset, and how many times it has been asked for quads. */
+function counted(store: Store): { dataset: Store; queries: () => number } {
+  let queries = 0;
+  const dataset = Object.create(store) as Store;
+  dataset.match = (...pattern) => {
+    queries++;
+    return store.match(...pattern);
+  };
+  return { dataset, queries: () => queries };
+}
+
+test("a mapped object is a snapshot: it does not read the dataset again, or follow its changes", () => {
+  const store = data(`
+    ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" ; ex:part ex:w2 ; ex:maker ex:m .
+    ex:w2 a ex:Widget ; ex:label "Tooth" ; ex:status "draft" .
+    ex:m a ex:Maker ; ex:name "Ada" .`);
+  const { dataset, queries } = counted(store);
+  const w = widget(dataset, "w");
+  const after = queries();
+  assert.ok(after > 0);
+  assert.equal(JSON.parse(JSON.stringify({ ...w })).part[0].partOf[0].maker.fullName, "Ada");
+  assert.equal(queries(), after);
+
+  store.removeQuads(store.getQuads(`${EX}m`, `${EX}name`, null, null));
+  store.addQuads(
+    new Parser().parse(`<${EX}w> <${EX}label> "Wheel" . <${EX}w> <${EX}part> <${EX}w3> .`),
+  );
+  assert.deepEqual([w.label, w.maker.fullName, w.part.length], ["Gear", "Ada", 1]);
+  // The next call sees the second label.
+  assert.throws(
+    () => widget(store, "w"),
+    /WidgetShape\.label of <.*w>: expected exactly 1 value\(s\), found 2$/,
+  );
+});
+
+test("in a dense graph each node is read once, and at most twice when one of them fails the rest", () => {
+  // Every widget is a part of every other.
+  const size = 60;
+  const names = Array.from({ length: size }, (_, i) => `ex:w${i}`);
+  const dense = (extra: string) =>
+    data(
+      names
+        .map(
+          (name) =>
+            `${name} a ex:Widget ; ex:label "W" ; ex:status "final" ; ex:part ${names.join(", ")} .`,
+        )
+        .join("\n") + extra,
+    );
+  const alone = counted(
+    data(`ex:w0 a ex:Widget ; ex:label "W" ; ex:status "final" ; ex:part ex:w0 .`),
+  );
+  WidgetShape.all(alone.dataset);
+  // One query finds the targets. The rest read the widget.
+  const each = alone.queries() - 1;
+
+  const whole = counted(dense(""));
+  const mapped = WidgetShape.safeAll(whole.dataset);
+  assert.equal(mapped.values.length, size);
+  assert.equal((mapped.values[0] as any).part.length, size);
+  assert.equal(whole.queries() - 1, size * each);
+
+  const broken = counted(dense(` ex:w${size - 1} ex:weight "heavy" .`));
+  const failed = WidgetShape.safeAll(broken.dataset);
+  assert.equal(failed.values.length, 0);
+  assert.equal(failed.errors.length, size);
+  assert.ok(broken.queries() - 1 <= 2 * size * each, `${broken.queries()} queries`);
+});
+
 test("properties are the object's own, so a copy has them", () => {
   const w = widget(data(`ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" .`), "w");
   assert.deepEqual(Object.keys(w).slice(0, 4), ["$shape", "$node", "label", "weight"]);

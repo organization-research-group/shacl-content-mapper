@@ -383,6 +383,33 @@ test("sh:class is the one shape that targets the class, and otherwise a node of 
   );
 });
 
+test("a shape that is also a class targets itself, for sh:class as for its own instances", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+    ex:Person a sh:NodeShape, rdfs:Class .
+    # Said twice over, which is still one shape for the class.
+    ex:Group a sh:NodeShape, rdfs:Class ; sh:targetClass ex:Group .
+    # A class that is no shape is only a class.
+    ex:Place a rdfs:Class .
+    ex:Team a sh:NodeShape ;
+      sh:property [ sh:path ex:member ; sh:class ex:Person ] ;
+      sh:property [ sh:path ex:within ; sh:class ex:Group ] ;
+      sh:property [ sh:path ex:at ; sh:class ex:Place ] .`);
+  const targets = (name: string) => shapes[name as ShapeName]?.targetClasses;
+  assert.deepEqual(targets("Person"), ["http://example.org/Person"]);
+  assert.deepEqual(targets("Group"), ["http://example.org/Group"]);
+  assert.deepEqual(Object.keys(shapes), ["Person", "Group", "Team"]);
+  assert.deepEqual(
+    shapes["Team" as ShapeName]?.properties.map((each) => each.value),
+    [
+      { kind: "shape", name: "Person" },
+      { kind: "shape", name: "Group" },
+      { kind: "nodeKind", of: ["NamedNode", "BlankNode"] },
+    ],
+  );
+});
+
 test("sh:nodeKind beside another constraint is kept with it", () => {
   const { shapes } = model(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .

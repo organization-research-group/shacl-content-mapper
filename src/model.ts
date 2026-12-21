@@ -116,10 +116,6 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     }
   }
 
-  const shapesTargeting = new Map<string, Term[]>();
-  for (const { subject, object: cls } of store.getQuads(null, nn(SH + "targetClass"), null, null))
-    shapesTargeting.set(cls.value, [...(shapesTargeting.get(cls.value) ?? []), subject]);
-
   /** The property shapes of a node shape, or nested in a property shape, that are in force. */
   const properties = (node: Term) =>
     objects(node, SH + "property").filter(
@@ -139,6 +135,25 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     has(node, SH + "property") ||
     has(node, SH + "targetClass");
 
+  /** The classes whose instances a shape is for: those it names, and itself if it is also a class. */
+  const targetClasses = (node: Term): string[] => {
+    const stated = objects(node, SH + "targetClass").map((cls) => cls.value);
+    const implicit =
+      node.termType === "NamedNode" && isNodeShape(node) && has(node, RDF + "type", RDFS + "Class");
+    return [...new Set(implicit ? [...stated, node.value] : stated)];
+  };
+  /** The shapes that target each class, once each. */
+  const shapesTargeting = new Map<string, Term[]>();
+  for (const subject of [
+    ...store.getSubjects(nn(SH + "targetClass"), null, null),
+    ...store.getSubjects(nn(RDF + "type"), nn(RDFS + "Class"), null),
+  ])
+    for (const cls of targetClasses(subject)) {
+      const shapes = shapesTargeting.get(cls) ?? [];
+      if (!shapes.some((shape) => shape.equals(subject)))
+        shapesTargeting.set(cls, [...shapes, subject]);
+    }
+
   /** A reference to the shape at `node`, building it on first use. */
   function reference(node: Term): Described {
     if (node.termType === "NamedNode") {
@@ -156,8 +171,6 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       // Registered before its properties are built, so recursive shapes resolve.
       named.set(node.value, shape);
       Object.assign(shape, apart(node));
-      // A shape that is itself a class targets that class.
-      if (has(node, RDF + "type", RDFS + "Class")) shape.targetClasses.push(node.value);
       return exactly({ kind: "shape", name: shape.name });
     }
     // A blank-node shape cannot be referred to by name.
@@ -255,7 +268,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     });
 
     return {
-      targetClasses: objects(node, SH + "targetClass").map((cls) => cls.value),
+      targetClasses: targetClasses(node),
       properties: built,
       skipped,
     };

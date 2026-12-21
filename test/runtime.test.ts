@@ -777,7 +777,14 @@ test("an instance of a subclass is a target, and in a union the shape of its own
   // With as close a claim on both sides, the member written first is taken.
   assert.deepEqual(chosen("both"), ["Part", "Gear"]);
   assert.deepEqual(chosen("sprocket"), ["Part", "Gear"]);
-  for (const node of ["other", "loop"])
+  // A type that is a literal spelling the class is not the class. all() agrees.
+  store.addQuads(
+    new Parser().parse(
+      `<${EX}spelt> a "${EX}GearClass", "${EX}Sub" . <${EX}Sub> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <${EX}GearClass> .`,
+    ),
+  );
+  assert.deepEqual(names(Gear.all(store)), ["both", "gear", "sprocket"]);
+  for (const node of ["other", "loop", "spelt"])
     assert.throws(
       () => chosen(node),
       /Box\.holds of <.*b>: <.*> is not a node for Part \(an instance of <.*PartClass>\), or a node for Gear/,

@@ -141,7 +141,10 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   /** The classes whose instances a shape is for: those it names, and itself if it is also a class. */
   const targetClasses = (node: Term): string[] => {
-    const stated = objects(node, SH + "targetClass").map((cls) => cls.value);
+    // A class is an IRI. A literal that spells one is not it.
+    const stated = objects(node, SH + "targetClass")
+      .filter((cls) => cls.termType === "NamedNode")
+      .map((cls) => cls.value);
     const implicit =
       node.termType === "NamedNode" && isNodeShape(node) && has(node, RDF + "type", RDFS + "Class");
     return [...new Set(implicit ? [...stated, node.value] : stated)];
@@ -387,7 +390,9 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
         });
       case "class": {
         // Narrowed to a shape only when exactly one shape targets the class.
-        const [only, ...others] = shapesTargeting.get(constraint.value) ?? [];
+        const targeting =
+          constraint.termType === "NamedNode" ? shapesTargeting.get(constraint.value) : [];
+        const [only, ...others] = targeting ?? [];
         // An instance of a class is a node of either kind, and nothing else is known of it.
         return only && others.length === 0
           ? reference(only)

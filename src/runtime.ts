@@ -654,7 +654,9 @@ function targetFit(
 ): Fit | undefined {
   if (!isNode(term)) return undefined;
   if (targetClasses.length === 0) return "node";
-  const targeted = (classes: Term[]) => classes.some((cls) => targetClasses.includes(cls.value));
+  // A class is an IRI. A literal that spells one is not it.
+  const targeted = (classes: Term[]) =>
+    classes.some((cls) => cls.termType === "NamedNode" && targetClasses.includes(cls.value));
   const types = follow(dataset, TYPE, [term], false);
   if (targeted(types)) return "exact";
   const above = follow(dataset, { kind: "oneOrMore", path: SUBCLASS_OF }, types, false);

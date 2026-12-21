@@ -410,6 +410,22 @@ test("a shape that is also a class targets itself, for sh:class as for its own i
   );
 });
 
+test("a class is an IRI, so a literal that spells one names no class", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:Person a sh:NodeShape ; sh:targetClass ex:PersonClass, "http://example.org/Other" .
+    ex:Team a sh:NodeShape ;
+      sh:property [ sh:path ex:member ; sh:class ex:PersonClass ] ;
+      sh:property [ sh:path ex:guest ; sh:class "http://example.org/PersonClass" ] .`);
+  assert.deepEqual(shapes["Person" as ShapeName]?.targetClasses, [
+    "http://example.org/PersonClass",
+  ]);
+  assert.deepEqual(
+    shapes["Team" as ShapeName]?.properties.map((each) => each.value.kind),
+    ["shape", "nodeKind"],
+  );
+});
+
 test("sh:nodeKind beside another constraint is kept with it", () => {
   const { shapes } = model(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .

@@ -2,7 +2,7 @@
 
 import { DataFactory } from "n3";
 import type { Term } from "@rdfjs/types";
-import { booleanOf } from "./ir.ts";
+import { booleanOf, numberOf } from "./ir.ts";
 import type {
   Bounds,
   Cardinality,
@@ -81,6 +81,22 @@ const INERT = [
 /** What is read of a property shape beside its value type: where its values are, and how many there may be. */
 const OF_PROPERTY = ["path", "minCount", "maxCount"];
 
+/**
+ * A declaration in the shapes file that cannot be used. It is a fault of the
+ * file, found while the model is built, so no data is involved: a node that
+ * does not fit its shape raises the runtime's `ShapeError`, never this.
+ */
+export class SchemaError extends Error {
+  override name = "SchemaError";
+  /** Where the declaration is written, if that is known. */
+  readonly range: Range | undefined;
+
+  constructor(message: string, range: Range | undefined) {
+    super(message);
+    this.range = range;
+  }
+}
+
 export function buildModel({ content, store, nodeRange, objectRange }: ParsedTurtle): Model {
   const nn = DataFactory.namedNode;
   const objects = (s: Term, p: string): Term[] => store.getObjects(s, nn(p), null);
@@ -129,13 +145,26 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       return !deactivated || booleanOf(deactivated.value) !== true;
     });
   /** How many values a property shape allows. */
-  const counts = (node: Term): Bounds => {
-    const max = Number(object(node, SH + "maxCount")?.value ?? Infinity);
-    return {
-      min: Number(object(node, SH + "minCount")?.value ?? 0),
-      max: Number.isFinite(max) ? max : null,
-    };
-  };
+  const counts = (node: Term): Bounds => ({
+    min: count(node, "minCount") ?? 0,
+    max: count(node, "maxCount") ?? null,
+  });
+  /**
+   * A count that a property shape states. It has to be a non-negative
+   * integer, and one that is not is refused here: read as a number it would
+   * be `NaN`, which bounds nothing and is `null` in the embedded model.
+   */
+  function count(node: Term, local: "minCount" | "maxCount"): number | undefined {
+    const value = object(node, SH + local);
+    if (!value) return undefined;
+    const number = value.termType === "Literal" ? numberOf(value.value, "integer") : undefined;
+    if (number !== undefined && number >= 0 && Number.isSafeInteger(number)) return number;
+    const range = objectRange(node, SH + local, value);
+    const written = range ? content.slice(range.start, range.end) : value.value;
+    // Syntax errors say which line as well, and the loader has nothing else to go by.
+    const line = range ? ` (line ${content.slice(0, range.start).split(/\r\n|\r|\n/).length})` : "";
+    throw new SchemaError(`sh:${local} ${written} is not a non-negative integer${line}`, range);
+  }
   /** The values of a constraint that count. */
   const values = (node: Term, predicate: string) =>
     predicate === SH + "property" ? properties(node) : objects(node, predicate);

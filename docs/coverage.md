@@ -67,6 +67,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 ### Cardinality (§4.2)
 
 - [x] `sh:minCount` and `sh:maxCount` count distinct value nodes on mapped paths. Counts on nested list members are tracked above.
+- [x] A count that is not a literal with the lexical form of a non-negative integer is an error in the shapes file, on a property and on the members of a list. It is not a mapping failure
 
 ### Logical (§4.6)
 
@@ -122,6 +123,7 @@ to choose a representation without testing full conformance.
 - [x] `initialize`, `openProject`, `transform`, `closeProject`
 - [x] UTF-8 and UTF-16 position encodings
 - [x] Turtle syntax errors as diagnostics at the offending token
+- [x] A count that is not one as a diagnostic at its value, and as a `SchemaError` when the loader imports the file
 - [x] Type errors in the generated module reported at the Turtle position, tested against `tsc`
 - [x] Span mappings for shape and property names
 - [x] Go-to-definition and hover, tested against `tsc --lsp`

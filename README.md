@@ -293,10 +293,13 @@ VS Code, see `dhtml-vscode` in the sample mapper below.
   [sample mapper](https://github.com/DanielRosenwasser/content-mapper-sample).
 - Compound extensions work, so `.shapes.ttl` leaves other `.ttl` files alone.
 - While a mapper reports a diagnostic, `tsc` reports no type errors for the
-  project at all. Diagnostics are therefore used only for Turtle syntax
-  errors, and appear as `error shacl1` at the Turtle position. Anything else
-  wrong in a shapes file becomes a type error in the generated module,
-  mapped back to the Turtle.
+  project at all. Diagnostics are therefore used only for a file that cannot
+  be read as shapes: a Turtle syntax error (`error shacl1`), and a
+  `sh:minCount` or `sh:maxCount` that is not a non-negative integer
+  (`error shacl2`), each at its Turtle position. The loader throws for the
+  same two, a `SyntaxError` or a `SchemaError`, when the file is imported.
+  Anything else wrong in a shapes file becomes a type error in the generated
+  module, mapped back to the Turtle.
 - Several virtual spans may map to one original span.
 - With `--incremental`, output is cached by package name and version. While
   changing the mapper, bump the version or pass `--force`.

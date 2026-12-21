@@ -256,6 +256,27 @@ test("a Turtle syntax error becomes a diagnostic at the offending token", () => 
   );
 });
 
+test("a count that is not one becomes a diagnostic at its value", () => {
+  const source = `@prefix sh: <http://www.w3.org/ns/shacl#> .\n# café ☕ 🧪\n<http://example.org/S> a sh:NodeShape ;\n  sh:property [ sh:path <http://example.org/p> ; sh:maxCount "one" ] .\n`;
+  const { text, diagnostics, mappings } = transformShapes(source);
+  assert.equal(text, "export {};\n");
+  assert.equal(mappings, undefined);
+  assert.equal(diagnostics?.length, 1);
+  const [diagnostic] = diagnostics!;
+  // Not the code of a syntax error.
+  assert.equal(diagnostic!.code, 2);
+  assert.equal(diagnostic!.messageText, `sh:maxCount "one" is not a non-negative integer (line 4)`);
+  assert.equal(source.slice(diagnostic!.start, diagnostic!.start + diagnostic!.length), `"one"`);
+
+  const [inBytes] = transformShapes(source, "utf-8").diagnostics!;
+  assert.equal(
+    Buffer.from(source, "utf8")
+      .subarray(inBytes!.start, inBytes!.start + inBytes!.length)
+      .toString("utf8"),
+    `"one"`,
+  );
+});
+
 test("offsets are converted when the host asks for UTF-8", () => {
   const source = `@prefix sh: <http://www.w3.org/ns/shacl#> .\n# café ☕ 🧪\n<http://example.org/S> a sh:NodeShape ;\n  sh:property [ sh:path <http://example.org/p> ] .\n`;
   const utf16 = transformShapes(source, "utf-16").mappings!;

@@ -2,7 +2,8 @@
 // or the source of an ES module (for the runtime).
 
 import { emitTypes, type Emitted } from "./emit.ts";
-import { buildModel } from "./model.ts";
+import type { Range } from "./ir.ts";
+import { buildModel, SchemaError } from "./model.ts";
 import type { PositionEncoding, TransformResult } from "./protocol.ts";
 import { parseTurtle, type ParsedTurtle } from "./turtle.ts";
 
@@ -11,6 +12,8 @@ export const isShapesFile = (fileName: string) => fileName.endsWith(".shapes.ttl
 
 /** Shown as `shacl1`. */
 const TURTLE_SYNTAX_ERROR = 1;
+/** Shown as `shacl2`: the Turtle is well formed, and a declaration in it cannot be used. */
+const SCHEMA_ERROR = 2;
 
 export function transformShapes(
   content: string,
@@ -42,33 +45,42 @@ function parseOrThrow(content: string): ParsedTurtle {
 const embedded = (model: object) =>
   JSON.stringify(model, (key, value) => (key === "source" ? undefined : value));
 
-/** Parses, reports a syntax error as a diagnostic, and converts offsets to the host's encoding. */
+/**
+ * Parses, reports a file that cannot be used as a diagnostic, and converts
+ * offsets to the host's encoding.
+ */
 function transform(
   content: string,
   encoding: PositionEncoding,
   emit: (turtle: ParsedTurtle) => Emitted,
 ): TransformResult {
   const original = offsets(content, encoding);
+  const rejected = (messageText: string, range: Range, code: number): TransformResult => ({
+    // Diagnostics stop the file from being checked, so its content does not matter.
+    text: "export {};\n",
+    extension: ".ts",
+    diagnostics: [
+      {
+        messageText,
+        start: original(range.start),
+        length: original(range.end) - original(range.start),
+        code,
+      },
+    ],
+  });
+
   const parsed = parseTurtle(content);
-  if (!parsed.ok) {
-    const { message, range } = parsed.error;
-    const start = original(range.start);
-    return {
-      // Diagnostics stop the file from being checked, so its content does not matter.
-      text: "export {};\n",
-      extension: ".ts",
-      diagnostics: [
-        {
-          messageText: message,
-          start,
-          length: original(range.end) - start,
-          code: TURTLE_SYNTAX_ERROR,
-        },
-      ],
-    };
+  if (!parsed.ok) return rejected(parsed.error.message, parsed.error.range, TURTLE_SYNTAX_ERROR);
+
+  let emitted: Emitted;
+  try {
+    emitted = emit(parsed.turtle);
+  } catch (thrown) {
+    if (!(thrown instanceof SchemaError)) throw thrown;
+    return rejected(thrown.message, thrown.range ?? { start: 0, end: 0 }, SCHEMA_ERROR);
   }
 
-  const { text, mappings } = emit(parsed.turtle);
+  const { text, mappings } = emitted;
   const virtual = offsets(text, encoding);
   return {
     text,

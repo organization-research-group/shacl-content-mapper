@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { DataFactory } from "n3";
 import type { Property, ShapeName, ValueType } from "../src/ir.ts";
-import { buildModel } from "../src/model.ts";
+import { buildModel, SchemaError } from "../src/model.ts";
 import type { ParsedTurtle } from "../src/turtle.ts";
 import { EX, model, parse, PREFIXES } from "./helpers.ts";
 
@@ -27,6 +27,61 @@ test("sh:minCount and sh:maxCount decide the cardinality", () => {
   assert.deepEqual(property("label").cardinality, { kind: "one" });
   assert.deepEqual(property("weight").cardinality, { kind: "optional" });
   assert.deepEqual(property("tag").cardinality, { kind: "many", min: 0, max: null });
+});
+
+test("a count is a non-negative integer, and anything else in its place is refused", () => {
+  const members = "sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )";
+  const source = (counts: string, list: string) => `${PREFIXES}
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:p ; ${counts} ; sh:property [ ${members} ; ${list} ] ] .`;
+  const property = (counts: string, list: string) => {
+    const [only] =
+      buildModel(parse(source(counts, list))).shapes["S" as ShapeName]?.properties ?? [];
+    assert.ok(only?.value.kind === "list");
+    return [only.cardinality, { min: only.value.min, max: only.value.max }];
+  };
+  // Zero is a count, and no maximum is no limit.
+  assert.deepEqual(property("sh:minCount 0", "sh:maxCount 0"), [
+    { kind: "many", min: 0, max: null },
+    { min: 0, max: 0 },
+  ]);
+  assert.deepEqual(property("sh:maxCount 0", "sh:minCount 0"), [
+    { kind: "many", min: 0, max: 0 },
+    { min: 0, max: null },
+  ]);
+  assert.deepEqual(property("sh:minCount 1 ; sh:maxCount 1", "sh:minCount 2 ; sh:maxCount 3"), [
+    { kind: "one" },
+    { min: 2, max: 3 },
+  ]);
+
+  for (const value of [`"many"`, `1.5`, `-1`, `1e2`, `""`, `ex:two`, `"0x10"`])
+    for (const count of ["sh:minCount", "sh:maxCount"])
+      for (const [counts, list] of [
+        [`${count} ${value}`, "sh:minCount 0"],
+        ["sh:minCount 0", `${count} ${value}`],
+      ] as const) {
+        const text = source(counts, list);
+        assert.throws(
+          () => buildModel(parse(text)),
+          (error) => {
+            assert.ok(error instanceof SchemaError, String(error));
+            assert.ok(error.message.startsWith(`${count} `), error.message);
+            assert.match(error.message, /is not a non-negative integer \(line 8\)$/);
+            // The value itself is what is pointed at.
+            assert.ok(error.range);
+            assert.equal(text.slice(error.range.start, error.range.end), value);
+            return true;
+          },
+          `${counts} / ${list}`,
+        );
+      }
+  // A count that nothing reads is not looked at: this property shape is left out.
+  assert.deepEqual(
+    model(
+      `ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:deactivated true ; sh:minCount "x" ] .`,
+    ).shapes["S" as ShapeName]?.properties,
+    [],
+  );
 });
 
 test("value constraints decide the value type", () => {

@@ -65,6 +65,25 @@ export const titel = (book: BookShape) => book.titel;
   ]);
 });
 
+test("a count that is not one is reported at its value, in place of the type errors", (t) => {
+  const errors = check(t, {
+    // Lines and columns of this file are checked, so its header is written out.
+    "x.shapes.ttl": `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://example.org/> .
+
+ex:BookShape a sh:NodeShape ;
+    sh:property [ sh:path ex:title ; sh:maxCount "one" ] .
+`,
+    "main.ts": `import type { BookShape } from "./x.shapes.ttl";
+export const title = (book: BookShape) => book.title;
+export const wrong: string = 1;
+`,
+  });
+  assert.deepEqual(errors, [
+    `x.shapes.ttl(5,50): error shacl2: sh:maxCount "one" is not a non-negative integer (line 5)`,
+  ]);
+});
+
 test("the result of safeFrom has a value only once success is checked", (t) => {
   const errors = check(t, {
     "x.shapes.ttl": `${PREFIXES}

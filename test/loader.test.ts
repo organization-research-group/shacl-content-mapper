@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { load } from "../src/loader.ts";
+import { SchemaError } from "../src/model.ts";
+import { ShapeError } from "../src/runtime.ts";
 import { shapesModuleSource } from "../src/transform.ts";
-import { data } from "./helpers.ts";
+import { data, PREFIXES } from "./helpers.ts";
 
 const shapes = readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8");
 
@@ -19,6 +21,20 @@ test("a shapes file with a syntax error fails to load", () => {
   assert.throws(
     () => shapesModuleSource("<http://example.org/a> <http://example.org/b> .", "x"),
     SyntaxError,
+  );
+});
+
+test("a shapes file with a count that is not one fails to load, before any data is mapped", () => {
+  const source = `${PREFIXES}ex:S a sh:NodeShape ;\n  sh:property [ sh:path ex:p ; sh:minCount "few" ] .`;
+  assert.throws(
+    () => shapesModuleSource(source, "x"),
+    (error) => {
+      assert.ok(error instanceof SchemaError);
+      // A fault of the shapes, so not what a node that does not fit raises.
+      assert.ok(!(error instanceof ShapeError));
+      assert.equal(error.message, `sh:minCount "few" is not a non-negative integer (line 7)`);
+      return true;
+    },
   );
 });
 

@@ -133,6 +133,7 @@ to choose a representation without testing full conformance.
 - [ ] A bundler plugin
 - [x] Eager snapshots with shared objects and per-call failure caching
 - [x] `safeFrom()` and `safeAll()` return mapping errors as data
+- [x] JSON that ends at a cycle and names a named node instead of writing its shape inside itself
 - [ ] An editor extension that hands `.ttl` files to the TypeScript language server
 
 See [plan.md](plan.md) for the mapping features planned next.

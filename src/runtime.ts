@@ -150,10 +150,10 @@ type Fail = (reason: string) => never;
 /** What a shape makes of a node: the two fields every such object has, then one per property. */
 type Mapped = { $shape: string | null; $node: Term; [property: string]: unknown };
 
-/** Every object a shape has made, which is how `toJSON` tells them from other values. */
-const mapped = new WeakSet<object>();
+/** The shape that made each object, which is also how `toJSON` tells them from other values. */
+const makers = new WeakMap<object, ShapeModel>();
 const isMapped = (value: unknown): value is Mapped =>
-  typeof value === "object" && value !== null && mapped.has(value);
+  typeof value === "object" && value !== null && makers.has(value);
 
 /** Model -> shape objects, keyed by exported name. */
 export function instantiate(model: Model): Record<string, Shape<unknown>> {
@@ -296,7 +296,7 @@ class Mapping {
     const object: Mapped = { $shape: name, $node: node };
     // Not enumerable, so a copy of the object does not carry it.
     Object.defineProperty(object, "toJSON", { value: () => plain(object, []) });
-    mapped.add(object);
+    makers.set(object, shape);
     this.unfinished.set(shape, node, object);
     this.found.push({ shape, object, via });
     return object;
@@ -486,12 +486,19 @@ class Mapping {
 /**
  * What `toJSON` returns: the same values, with each mapped object copied.
  * One that is already being written further up has only `$shape` and
- * `$node`, so a cycle ends there.
+ * `$node`, so a cycle ends there. So has a named node whose shape is being
+ * written further up, for whatever node: its name says which it is, and
+ * without this a node is written once for every way to it.
  */
 function plain(value: unknown, above: readonly Mapped[]): unknown {
   if (Array.isArray(value)) return value.map((each) => plain(each, above));
   if (!isMapped(value)) return value;
-  if (above.includes(value)) return { $shape: value.$shape, $node: value.$node };
+  const shape = makers.get(value);
+  const stop =
+    value.$node.termType === "BlankNode"
+      ? above.includes(value)
+      : above.some((each) => makers.get(each) === shape);
+  if (stop) return { $shape: value.$shape, $node: value.$node };
   const below = [...above, value];
   return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, plain(each, below)]));
 }

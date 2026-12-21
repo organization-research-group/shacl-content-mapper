@@ -173,8 +173,17 @@ them and nothing is read from the dataset afterwards. Within one call, a
 node that several objects refer to is one object, and a cycle in the data is
 a cycle of objects. Objects, their arrays and language strings are frozen.
 A `Date` cannot be, so copy one before changing it, and RDF/JS terms are
-left as the dataset gave them. JSON holds nested shapes in full. A node that is already
-being written further up has only `$shape` and `$node`, so a cycle ends there.
+left as the dataset gave them.
+
+`JSON.stringify` writes a nested object in full, with two exceptions. A named
+node has only `$shape` and `$node` when an object of its shape is already
+being written further up: a book's authors are whole, and the books of each
+author are named. This keeps a node from being written once for every way to
+it, at a price: a widget's named parts are only named too, even in a tree, so
+serialize a part by itself to have it whole. A blank node is written in full,
+since its identifier says little, unless that same node is being written
+further up. Both rules end a cycle. A dense graph of blank nodes can still
+come out very large.
 
 One constraint decides a property's type: the first that is present of a
 nested list-member property, `sh:node`, `sh:or`, `sh:xone`, `sh:in`,

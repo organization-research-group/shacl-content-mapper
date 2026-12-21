@@ -369,7 +369,8 @@ test("a mapped object is a snapshot: it does not read the dataset again, or foll
   const w = widget(dataset, "w");
   const after = queries();
   assert.ok(after > 0);
-  assert.equal(JSON.parse(JSON.stringify({ ...w })).part[0].partOf[0].maker.fullName, "Ada");
+  const copy = JSON.parse(JSON.stringify({ ...w }));
+  assert.deepEqual([copy.maker.fullName, copy.part[0].label], ["Ada", "Tooth"]);
   assert.equal(queries(), after);
 
   store.removeQuads(store.getQuads(`${EX}m`, `${EX}name`, null, null));
@@ -425,23 +426,91 @@ test("properties are the object's own, so a copy has them", () => {
   assert.equal(copy.toJSON, undefined);
 });
 
-test("JSON holds nested shapes in full, and stops where the data loops", () => {
+test("JSON holds a nested shape in full, and only names a named node whose shape is being written", () => {
   const store = data(`
-    ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" ; ex:part ex:w2 ; ex:origin [ ex:country "NL" ] .
-    ex:w2 a ex:Widget ; ex:label "Tooth" ; ex:status "draft" .`);
-  const json = JSON.parse(JSON.stringify(widget(store, "w")));
-  const node = { termType: "NamedNode", value: `${EX}w` };
+    ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" ; ex:part ex:w2 ; ex:maker ex:m ;
+      ex:origin [ ex:country "NL" ] .
+    ex:w2 a ex:Widget ; ex:label "Tooth" ; ex:status "draft" .
+    ex:m a ex:Maker ; ex:name "Ada" .`);
+  const { dataset, queries } = counted(store);
+  const w = widget(dataset, "w");
+  const after = queries();
+  const json = JSON.parse(JSON.stringify(w));
+  assert.equal(queries(), after);
+  const named = (name: string) => ({ termType: "NamedNode", value: EX + name });
   assert.partialDeepStrictEqual(json, {
     $shape: "WidgetShape",
-    $node: node,
+    $node: named("w"),
     label: "Gear",
     tag: [],
     partOf: [],
   });
-  assert.deepEqual(json.origin.country, "NL");
-  assert.equal(json.part[0].label, "Tooth");
-  // w2 is part of w, which is being written further up.
-  assert.deepEqual(json.part[0].partOf, [{ $shape: "WidgetShape", $node: node }]);
+  assert.equal(json.origin.country, "NL");
+  assert.equal(json.maker.fullName, "Ada");
+  // A part is a widget inside a widget, so its name stands for it.
+  assert.deepEqual(json.part, [{ $shape: "WidgetShape", $node: named("w2") }]);
+  // Written on its own, it is whole.
+  assert.equal(JSON.parse(JSON.stringify(w.part[0])).label, "Tooth");
+});
+
+test("JSON writes a blank node in full, and stops where it is being written already", () => {
+  const own = widget(
+    data(`ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" ; ex:part _:a .
+      _:a a ex:Widget ; ex:label "Loop" ; ex:status "draft" ; ex:part _:a .`),
+    "w",
+  );
+  const loop = JSON.parse(JSON.stringify(own)).part[0];
+  assert.equal(loop.label, "Loop");
+  const reference = { $shape: "WidgetShape", $node: loop.$node };
+  assert.equal(loop.$node.termType, "BlankNode");
+  assert.deepEqual(loop.part, [reference]);
+  assert.deepEqual(
+    loop.partOf.filter((each: any) => each.$node.termType === "BlankNode"),
+    [reference],
+  );
+
+  const pair = widget(
+    data(`ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" ; ex:part _:a .
+      _:a a ex:Widget ; ex:label "One" ; ex:status "draft" ; ex:part _:b .
+      _:b a ex:Widget ; ex:label "Other" ; ex:status "draft" ; ex:part _:a .`),
+    "w",
+  );
+  const one = JSON.parse(JSON.stringify(pair)).part[0];
+  assert.deepEqual([one.label, one.part[0].label], ["One", "Other"]);
+  assert.deepEqual(one.part[0].part, [{ $shape: "WidgetShape", $node: one.$node }]);
+});
+
+test("JSON of books and their authors does not grow with the ways from one to another", () => {
+  const library = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:BookShape a sh:NodeShape ; sh:targetClass ex:Book ;
+      sh:property [ sh:path ex:title ; sh:datatype xsd:string ; sh:maxCount 1 ] ;
+      sh:property [ sh:path ex:author ; sh:node ex:PersonShape ] .
+    ex:PersonShape a sh:NodeShape ;
+      sh:property [ sh:path ex:name ; sh:datatype xsd:string ; sh:maxCount 1 ] ;
+      sh:property [ sh:path [ sh:inversePath ex:author ] ; sh:name "books" ; sh:node ex:BookShape ] .`);
+  assert.ok(library.ok);
+  const { BookShape } = instantiate(buildModel(library.turtle));
+  assert.ok(BookShape);
+  // Five people wrote five books together.
+  const five = [0, 1, 2, 3, 4];
+  const people = five.map((person) => `ex:p${person}`);
+  const books = BookShape.all(
+    data(
+      five
+        .map((book) => `ex:b${book} a ex:Book ; ex:title "Book ${book}" ; ex:author ${people} .`)
+        .join("\n") + people.map((person) => `${person} ex:name "Someone" .`).join("\n"),
+    ),
+  );
+  const text = JSON.stringify(books[0]);
+  const book = JSON.parse(text);
+  assert.deepEqual(
+    book.author.map((author: any) => author.name),
+    five.map(() => "Someone"),
+  );
+  // An author's books are named, not written again.
+  assert.deepEqual(Object.keys(book.author[0].books[1]), ["$shape", "$node"]);
+  assert.ok(text.length < 4_000, `${text.length} characters`);
 });
 
 test("a literal must have the lexical form of its datatype", () => {

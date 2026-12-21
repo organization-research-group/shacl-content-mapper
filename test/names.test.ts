@@ -65,3 +65,16 @@ test("the fields of a mapped object are names that are taken", () => {
     ["toJSON2", "$node3", "$node2"],
   );
 });
+
+test("a candidate whose type fixes its name is not typed with that name once it has another", () => {
+  const reserved = { name: "toJSON", fallbacks: [], path: predicate("http://example.org/toJSON") };
+  const [renamed] = propertyNames([{ ...reserved, name: "toJSON" as const, source: 7 }]);
+  assert.ok(renamed);
+  // The type says no more than that it is a name. Declared as the literal, this would not compile.
+  const widened: string extends typeof renamed.name ? true : false = true;
+  assert.ok(widened);
+  assert.equal(renamed.name, "toJSON2");
+  // The rest of the candidate is as it was given.
+  const source: number = renamed.source;
+  assert.equal(source, 7);
+});

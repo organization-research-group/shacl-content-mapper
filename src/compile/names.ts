@@ -36,6 +36,9 @@ export interface NameCandidate {
   path: Path;
 }
 
+/** A candidate under the name it ended up with, which need not be the one it asked for. */
+export type Named<Candidate extends NameCandidate> = Omit<Candidate, "name"> & { name: string };
+
 /**
  * The candidates in the same order, each with the name it ends up with.
  *
@@ -51,8 +54,8 @@ export interface NameCandidate {
  */
 export function propertyNames<Candidate extends NameCandidate>(
   candidates: readonly Candidate[],
-): Candidate[] {
-  let current = [...candidates];
+): Named<Candidate>[] {
+  let current: Named<Candidate>[] = [...candidates];
   for (const round of [0, 1]) {
     current = current.map((candidate) => {
       const clash = current.some(

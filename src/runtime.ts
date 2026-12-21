@@ -22,6 +22,7 @@ import type {
   Shape as ShapeModel,
   ValueType,
 } from "./ir.ts";
+import { RDF, RDFS } from "./namespaces.ts";
 
 export type { BlankNode, Literal, Model, Term };
 
@@ -140,8 +141,6 @@ const pathText = (path: readonly PathSegment[]) =>
     )
     .join("");
 
-const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-const RDFS = "http://www.w3.org/2000/01/rdf-schema#";
 const TYPE: Path = { kind: "predicate", iri: RDF + "type" };
 const SUBCLASS_OF: Path = { kind: "predicate", iri: RDFS + "subClassOf" };
 /** From a node to the classes it is an instance of, as SHACL has it: its types and every class above them. */

@@ -19,7 +19,7 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 - [ ] `sh:targetClass`, several per shape. Used by `all()` and to tell union members apart. Partial: instances of subclasses are not included
 - [x] Implicit class targets (a shape that is also an `rdfs:Class`)
 - [ ] `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`
-- [ ] `sh:deactivated` on property shapes. Top-level properties are filtered, but deactivated list-member shapes can still determine the type
+- [x] `sh:deactivated` on property shapes, including nested ones that would make a value a list
 - [ ] `sh:deactivated` on node shapes
 - [ ] Constraints directly on a node shape (`sh:datatype`, `sh:or`, `sh:in`, … without `sh:property`). Ignored silently
 

@@ -241,6 +241,29 @@ test("a nested property with the list-member path makes the value a list", () =>
   });
 });
 
+test("a deactivated property shape is left out, also where it would make a value a list", () => {
+  const members = `sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`;
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:a ; sh:datatype xsd:string ; sh:property [ sh:deactivated true ; ${members} ; sh:datatype xsd:integer ] ] ;
+      sh:property [ sh:path ex:b ; sh:deactivated true ] ;
+      sh:property [ sh:path ex:c ; sh:property [ sh:deactivated true ; ${members} ] , [ ${members} ; sh:datatype xsd:string ] ] .`);
+  const string = {
+    kind: "literal",
+    datatype: "http://www.w3.org/2001/XMLSchema#string",
+    as: "string",
+  };
+  assert.deepEqual(
+    shapes["S" as ShapeName]?.properties.map((each) => [each.name, each.value, each.untyped]),
+    [
+      ["a", string, []],
+      ["c", { kind: "list", member: string }, []],
+    ],
+  );
+});
+
 test("sh:nodeKind sh:IRI beside another constraint is kept with it", () => {
   const { shapes } = model(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .

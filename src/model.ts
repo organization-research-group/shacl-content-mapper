@@ -92,6 +92,15 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
   for (const { subject, object: cls } of store.getQuads(null, nn(SH + "targetClass"), null, null))
     shapesTargeting.set(cls.value, [...(shapesTargeting.get(cls.value) ?? []), subject]);
 
+  /** The property shapes of a node shape, or nested in a property shape, that are in force. */
+  const properties = (node: Term) =>
+    objects(node, SH + "property").filter(
+      (each) => !["true", "1"].includes(object(each, SH + "deactivated")?.value ?? ""),
+    );
+  /** The values of a constraint that count. */
+  const values = (node: Term, predicate: string) =>
+    predicate === SH + "property" ? properties(node) : objects(node, predicate);
+
   const isNodeShape = (node: Term) =>
     has(node, RDF + "type", SH + "NodeShape") ||
     has(node, SH + "property") ||
@@ -144,8 +153,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   function shapeBody(node: Term): Shape {
     const skipped: string[] = [];
-    const candidates = objects(node, SH + "property")
-      .filter((propertyShape) => object(propertyShape, SH + "deactivated")?.value !== "true")
+    const candidates = properties(node)
       .sort(
         (a, b) =>
           position(objectRange(node, SH + "property", a)) -
@@ -198,7 +206,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     // chosen with every name known, so that it is not what another is called.
     const given = new Set(["$shape", "$node", "toJSON"]);
     const taken = new Set([...given, ...named.map((each) => each.name)]);
-    const properties = named.map(({ propertyShape, path, name, source }): Property => {
+    const built = named.map(({ propertyShape, path, name, source }): Property => {
       const { type, omitted } = described(propertyShape);
       const first = !given.has(name);
       given.add(name);
@@ -217,7 +225,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
     return {
       targetClasses: objects(node, SH + "targetClass").map((cls) => cls.value),
-      properties,
+      properties: built,
       skipped,
     };
   }
@@ -239,7 +247,8 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       .filter((predicate) => predicate.startsWith(SH) && !UNREPORTED.has(predicate))
       // Only one value of the deciding predicate is used.
       .filter(
-        (predicate) => predicate !== SH + decided?.predicate || objects(node, predicate).length > 1,
+        (predicate) =>
+          values(node, predicate).length > (predicate === SH + decided?.predicate ? 1 : 0),
       )
       .map((predicate) => `sh:${predicate.slice(SH.length)}`);
     const { type, omitted } = decided ? constrained(node, decided) : exactly({ kind: "term" });
@@ -260,7 +269,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
    */
   function deciding(node: Term) {
     // Paths yield sets, so a list is recognised by its shape and read in order.
-    const members = objects(node, SH + "property").find((nested) => {
+    const members = properties(node).find((nested) => {
       const nestedPath = object(nested, SH + "path");
       return nestedPath && samePath(path(nestedPath), LIST_MEMBERS);
     });

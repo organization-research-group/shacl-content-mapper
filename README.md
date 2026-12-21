@@ -5,7 +5,7 @@ for RDF. Import SHACL shapes written in Turtle and get types for them, plus a
 runtime built from the same model. Nothing is generated on disk.
 
 This is a prototype. [docs/coverage.md](docs/coverage.md) lists what is and
-is not supported.
+is not supported, and [docs/plan.md](docs/plan.md) what comes next.
 
 <!-- prettier-ignore -->
 ```ts
@@ -40,9 +40,11 @@ In a project of your own, register the mapper in `tsconfig.json` (see
 `example/tsconfig.json`), pass `--runExternalCode` to `tsc`, and start Node
 with `--import shacl-content-mapper/register`.
 
-`example/music.shapes.ttl` describes records, tracks and songwriters with the
-[Music Ontology](http://musicontology.com/), FOAF and Dublin Core Terms.
-`example/data.ttl` has _Surf's Up_ and one record that breaks its shape.
+The example uses two Turtle files:
+
+- `music.shapes.ttl` describes records, tracks and songwriters with the
+  [Music Ontology](http://musicontology.com/), FOAF and Dublin Core Terms.
+- `data.ttl` has _Surf's Up_ and one record that breaks its shape.
 
 ## Layout
 
@@ -93,12 +95,31 @@ A named node shape becomes an interface and a value of the same name, with
 inline. Every object has `$node` (the RDF/JS term) and `$shape` (the shape's
 name, or `null`), which narrows unions.
 
-Property names come from `sh:name`, camel-cased, or else the local name of
-the path. All SHACL property paths are supported; one that is not a single
-predicate needs `sh:name`. Other `sh:` constraints on a property are listed
-in its doc comment, so they show on hover.
+Other `sh:` constraints on a property are listed in its doc comment, so they
+show on hover.
 
-An RDF list is described the usual SHACL way, and read in order:
+### Names and paths
+
+A property is named by `sh:name`, camel-cased, or else by the local name of
+its path. All seven forms of SHACL property path are supported. One that is
+not a single predicate has no local name, so it needs `sh:name`:
+
+```turtle
+sh:property [
+  sh:path ( lode:atTime time:hasBeginning time:inXSDDateTimeStamp ) ;
+  sh:name "date" ;
+  sh:datatype xsd:dateTimeStamp ;
+  sh:minCount 1 ; sh:maxCount 1
+]
+```
+
+That gives `meeting.date: Date`. A path yields each node it reaches once.
+
+### Lists
+
+Paths yield sets, so they cannot keep the order of an RDF list. A list is
+recognised by a nested property shape with the list-member path, which also
+types the members, and is read cell by cell:
 
 ```turtle
 sh:property [
@@ -107,6 +128,10 @@ sh:property [
   sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:node :PersonShape ]
 ]
 ```
+
+That gives `authorList: readonly PersonShape[] | undefined`, in list order.
+
+### Unions
 
 In a union, shapes are told apart by `sh:targetClass`. This is stricter than
 SHACL, which only requires a value to conform to one member.

@@ -363,12 +363,11 @@ class Mapping {
       case "term":
         return term;
       case "enum": {
-        if (term.termType === "Literal") {
-          const literals = type.values.filter((value) => value.kind === "literal");
-          const match = literals.find((value) => sameTerm(term, value));
-          if (match) return literalValue(term, match.as, fail);
-        } else if (type.values.some((value) => sameTerm(term, value))) return term.value;
-        return mismatch();
+        const match = type.values.find((value) => sameTerm(term, value));
+        if (!match) return mismatch();
+        return term.termType === "Literal" && match.kind === "literal"
+          ? literalValue(term, match.as, fail)
+          : term.value;
       }
       case "shape":
         if (!isNode(term)) return mismatch();
@@ -380,25 +379,10 @@ class Mapping {
         // Nothing says what the value should be, so no term fits.
         return mismatch();
       case "list": {
-        const members: Term[] = [];
-        const cells = new Set<string>();
-        for (let cell = term; !isNil(cell);) {
-          const [first, ...otherFirsts] = follow(this.dataset, FIRST, [cell]);
-          const [rest, ...otherRests] = follow(this.dataset, REST, [cell]);
-          if (
-            !first ||
-            !rest ||
-            otherFirsts.length + otherRests.length > 0 ||
-            cells.has(termKey(cell))
-          )
-            return fail(`${describeTerm(term)} is not a well-formed RDF list`);
-          cells.add(termKey(cell));
-          members.push(first);
-          cell = rest;
-        }
+        const members = listMembers(this.dataset, term);
+        if (!members) return fail(`${describeTerm(term)} is not a well-formed RDF list`);
         // SHACL counts value nodes, which are a set: a member that is repeated is one.
-        const distinct = new Set(members.map(termKey)).size;
-        checkCount(distinct, type, "distinct list member", fail);
+        checkCount(new Set(members.map(termKey)).size, type, "distinct list member", fail);
         return Object.freeze(
           members.map((member, position) =>
             this.convert(member, type.member, {
@@ -547,6 +531,26 @@ function follow(dataset: DatasetCore, path: Path, starts: Term[], backwards = fa
       return closure(path.kind === "zeroOrMore" ? starts : step(starts), step);
     }
   }
+}
+
+/**
+ * The members of an RDF list, in order and with any that are repeated. There
+ * are none to give if the list is not well formed: a cell without exactly one
+ * first and one rest, or one that the list comes back to.
+ */
+function listMembers(dataset: DatasetCore, head: Term): Term[] | undefined {
+  const members: Term[] = [];
+  const cells = new Set<string>();
+  for (let cell = head; !isNil(cell);) {
+    const [first, ...otherFirsts] = follow(dataset, FIRST, [cell]);
+    const [rest, ...otherRests] = follow(dataset, REST, [cell]);
+    const wellFormed = first && rest && otherFirsts.length + otherRests.length === 0;
+    if (!wellFormed || cells.has(termKey(cell))) return undefined;
+    cells.add(termKey(cell));
+    members.push(first);
+    cell = rest;
+  }
+  return members;
 }
 
 /** `seed` plus everything reachable from it by repeating `step`. Terminates on cycles. */

@@ -112,6 +112,73 @@ test("JSON holds nested shapes in full, and stops where the data loops", () => {
   assert.throws(() => JSON.stringify(widget(store, "none")), ShapeError);
 });
 
+test("a literal must have the lexical form of its datatype", () => {
+  const lexical = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:Reading a sh:NodeShape ;
+      sh:property [ sh:path ex:integer ; sh:datatype xsd:integer ] ;
+      sh:property [ sh:path ex:decimal ; sh:datatype xsd:decimal ] ;
+      sh:property [ sh:path ex:double ; sh:datatype xsd:double ] ;
+      sh:property [ sh:path ex:dateTime ; sh:datatype xsd:dateTime ] ;
+      sh:property [ sh:path ex:dateTimeStamp ; sh:datatype xsd:dateTimeStamp ] .`);
+  assert.ok(lexical.ok);
+  const { Reading } = instantiate(buildModel(lexical.turtle));
+  assert.ok(Reading);
+  /** The values of the property named after a datatype, for literals with the given lexical forms. */
+  const read = (datatype: string, ...forms: string[]) => {
+    const literals = forms.map((form) => `"${form}"^^xsd:${datatype}`);
+    return (Reading.from(data(`ex:r ex:${datatype} ${literals.join(", ")} .`), `${EX}r`) as any)[
+      datatype
+    ];
+  };
+  const rejects = (datatype: string, what: RegExp, forms: string[]) => {
+    for (const form of forms)
+      assert.throws(() => read(datatype, form), what, `"${form}" as xsd:${datatype}`);
+  };
+
+  assert.deepEqual(read("integer", "42", "-7", "+0010"), [42, -7, 10]);
+  rejects("integer", /is not a valid number/, ["1.5", "0x10", "1e3", " 1", ""]);
+  assert.deepEqual(read("decimal", "1.5", "-.5", "3."), [1.5, -0.5, 3]);
+  rejects("decimal", /is not a valid number/, ["1e3", "INF", "1,5", "."]);
+  assert.deepEqual(read("double", "1.5e3", "INF", "-INF", "NaN"), [1500, Infinity, -Infinity, NaN]);
+  rejects("double", /is not a valid number/, ["Infinity", "0x10", "1e", "inf"]);
+
+  // So that a time read in the local zone would not be the same as one read as UTC.
+  process.env.TZ = "America/New_York";
+  const instants = (datatype: string, ...forms: string[]) =>
+    read(datatype, ...forms).map((date: Date) => date.toISOString());
+  assert.deepEqual(
+    instants(
+      "dateTime",
+      "2020-03-07T12:30:00Z",
+      "2020-03-07T12:30:00",
+      "2020-03-07T12:30:00.25+02:00",
+      "2020-03-07T24:00:00-00:30",
+      "-0044-03-15T00:00:00Z",
+    ),
+    [
+      "2020-03-07T12:30:00.000Z",
+      "2020-03-07T12:30:00.000Z",
+      "2020-03-07T10:30:00.250Z",
+      "2020-03-08T00:30:00.000Z",
+      "-000044-03-15T00:00:00.000Z",
+    ],
+  );
+  rejects("dateTime", /is not a valid date/, [
+    "March 7",
+    "2020-03-07",
+    "2020-3-7T12:30:00Z",
+    "2020-02-30T12:30:00Z",
+    "2020-13-01T12:30:00Z",
+    "2020-03-07T24:30:00Z",
+    "2020-03-07T12:30:00+14:30",
+  ]);
+  assert.deepEqual(instants("dateTimeStamp", "2020-03-07T12:30:00+02:00"), [
+    "2020-03-07T10:30:00.000Z",
+  ]);
+  rejects("dateTimeStamp", /is not a valid date/, ["2020-03-07T12:30:00"]);
+});
+
 test("union members that are shapes are told apart by target class", () => {
   const unionParsed = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .

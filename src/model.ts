@@ -36,20 +36,16 @@ const REPRESENTATIONS: Record<string, Representation> = {
   [XSD + "string"]: "string",
   [XSD + "anyURI"]: "string",
   [XSD + "boolean"]: "boolean",
-  [XSD + "dateTime"]: "date",
-  [XSD + "dateTimeStamp"]: "date",
+  [XSD + "dateTime"]: "dateTime",
+  [XSD + "dateTimeStamp"]: "dateTimeStamp",
+  [XSD + "decimal"]: "decimal",
+  [XSD + "double"]: "double",
+  [XSD + "float"]: "double",
   ...Object.fromEntries(
-    [
+    ["integer", "int", "long", "short", "nonNegativeInteger", "positiveInteger"].map((type) => [
+      XSD + type,
       "integer",
-      "int",
-      "long",
-      "short",
-      "nonNegativeInteger",
-      "positiveInteger",
-      "decimal",
-      "double",
-      "float",
-    ].map((type) => [XSD + type, "number"]),
+    ]),
   ),
 };
 const representation = (datatype: string): Representation => REPRESENTATIONS[datatype] ?? "term";

@@ -3,17 +3,6 @@
 What to do next, in rough order. [coverage.md](coverage.md) has the full list
 of what is and is not supported.
 
-## Fixes
-
-These come before anything new. One commit each, with tests.
-
-- **Lexical forms.** The README says these are checked, but `"1.5"` and
-  `"0x10"` are accepted as `xsd:integer` and `"March 7"` as `xsd:dateTime`,
-  while `"INF"`, a valid `xsd:double`, is rejected. Check a literal against
-  the lexical form of its datatype before converting it. A dateTime without a
-  timezone is read in the machine's local zone; read it as UTC, so that the
-  result is repeatable.
-
 ## Small steps
 
 Each of these builds on code that already exists and fits in one commit.

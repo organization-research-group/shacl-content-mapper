@@ -41,13 +41,13 @@ test("value constraints decide the value type", () => {
   assert.deepEqual(property("weight").value, {
     kind: "literal",
     datatype: `${XSD}decimal`,
-    as: "number",
+    as: "decimal",
   });
   assert.partialDeepStrictEqual(property("tag").value, { kind: "literal", as: "langString" });
   assert.deepEqual(property("size").value, {
     kind: "union",
     members: [
-      { kind: "literal", datatype: `${XSD}integer`, as: "number" },
+      { kind: "literal", datatype: `${XSD}integer`, as: "integer" },
       { kind: "literal", datatype: `${XSD}string`, as: "string" },
     ],
   });

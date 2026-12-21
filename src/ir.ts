@@ -13,8 +13,20 @@ export interface Range {
  */
 export type ShapeName = string & { readonly __brand: "ShapeName" };
 
-/** How a literal is represented in TypeScript. `term` keeps the RDF/JS Literal. */
-export type Representation = "string" | "number" | "boolean" | "date" | "langString" | "term";
+/**
+ * How a literal is read: the lexical form it must have, and so what it is in
+ * TypeScript. `term` keeps the RDF/JS Literal.
+ */
+export type Representation =
+  | "string"
+  | "integer"
+  | "decimal"
+  | "double"
+  | "boolean"
+  | "dateTime"
+  | "dateTimeStamp"
+  | "langString"
+  | "term";
 
 export type EnumValue =
   | { kind: "iri"; value: string }

@@ -2,9 +2,9 @@
 // that read an RDF/JS dataset according to the model the types came from.
 //
 // An accessor checks what its type claims when it is read: cardinality, term
-// kind, datatype. Data that does not fit raises a ShapeError; it never
-// produces a value of the wrong type. Constraints that types cannot express
-// (sh:pattern, ranges, SPARQL) are not checked.
+// kind, datatype, lexical form. Data that does not fit raises a ShapeError; it
+// never produces a value of the wrong type. Constraints that types cannot
+// express (sh:pattern, ranges, SPARQL) are not checked.
 
 import type { DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
 import { shapeNamed } from "./ir.ts";
@@ -22,7 +22,7 @@ export type { Literal, Model, Term };
 
 /** An IRI, as a string. */
 export type IRI = string;
-/** Value of an `xsd:dateTime` literal. */
+/** Value of an `xsd:dateTime` literal. One without a timezone is read as UTC. */
 export type DateValue = Date;
 /** Value of an `rdf:langString` literal. */
 export interface LangString {
@@ -324,18 +324,20 @@ function literalValue(term: Literal, as: Representation, where: string): unknown
   switch (as) {
     case "string":
       return term.value;
-    case "number": {
-      const number = Number(term.value);
-      if (term.value.trim() === "" || !Number.isFinite(number)) throw invalid("number");
-      return number;
-    }
+    case "integer":
+    case "decimal":
+    case "double":
+      if (!NUMBER[as].test(term.value)) throw invalid("number");
+      // XSD writes the infinities as INF.
+      return Number(term.value.replace("INF", "Infinity"));
     case "boolean":
       if (term.value === "true" || term.value === "1") return true;
       if (term.value === "false" || term.value === "0") return false;
       throw invalid("boolean");
-    case "date": {
-      const date = new Date(term.value);
-      if (Number.isNaN(date.getTime())) throw invalid("date");
+    case "dateTime":
+    case "dateTimeStamp": {
+      const date = dateTime(term.value, as === "dateTimeStamp");
+      if (!date) throw invalid("date");
       return date;
     }
     case "langString":
@@ -343,6 +345,49 @@ function literalValue(term: Literal, as: Representation, where: string): unknown
     case "term":
       return term;
   }
+}
+
+/** The lexical forms of the XSD numeric types. */
+const NUMBER = {
+  integer: /^[+-]?\d+$/,
+  decimal: /^[+-]?(\d+(\.\d*)?|\.\d+)$/,
+  double: /^([+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|[+-]?INF|NaN)$/,
+};
+
+/**
+ * The lexical form of `xsd:dateTime`, except for what depends on another
+ * field: the length of the month, and that 24:00:00 and 14:00 are the last
+ * time of day and offset. The groups are year, month, day, hour, minute and
+ * second, then the timezone, and the sign, hours and minutes of its offset.
+ */
+const DATE_TIME =
+  /^(-?(?:[1-9]\d{3,}|0\d{3}))-(\d\d)-(\d\d)T([01]\d|2[0-4]):([0-5]\d):([0-5]\d(?:\.\d+)?)(Z|([+-])(0\d|1[0-4]):([0-5]\d))?$/;
+
+/**
+ * The instant an `xsd:dateTime` names, if it is a valid one. Without a
+ * timezone it is read as UTC, so the result does not depend on the machine.
+ */
+function dateTime(lexical: string, zoneRequired: boolean): Date | undefined {
+  const match = DATE_TIME.exec(lexical);
+  if (!match || (zoneRequired && match[7] === undefined)) return undefined;
+  // The groups of the offset are missing when the timezone is Z, or left out.
+  const number = (group: number) => Number(match[group] ?? 0);
+  const [month, day, hour, minute, second] = [
+    number(2),
+    number(3),
+    number(4),
+    number(5),
+    number(6),
+  ];
+  const offset = (number(9) * 60 + number(10)) * (match[8] === "-" ? -1 : 1);
+
+  const date = new Date(0);
+  date.setUTCFullYear(number(1), month - 1, day);
+  // A month or day that does not exist rolls over into the next one.
+  const exists = date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  date.setUTCHours(hour, minute - offset, 0, Math.round(second * 1000));
+  const inRange = (hour < 24 || minute + second === 0) && Math.abs(offset) <= 14 * 60;
+  return exists && inRange && !Number.isNaN(date.getTime()) ? date : undefined;
 }
 
 const isNode = (term: Term) => term.termType === "NamedNode" || term.termType === "BlankNode";

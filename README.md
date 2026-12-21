@@ -91,6 +91,10 @@ does not fit raises a `ShapeError` at the property that is wrong.
 | `sh:nodeKind sh:IRI` beside one of the above   | that type                                     | also that the value is an IRI       |
 | none of these                                  | RDF/JS `Term`                                 | nothing                             |
 
+A literal must have the lexical form of its datatype: `"1.5"` is not an
+`xsd:integer`, and `"INF"` is an `xsd:double`, read as `Infinity`. An
+`xsd:dateTime` without a timezone is read as UTC.
+
 A named node shape becomes an interface and a value of the same name, with
 `from(dataset, node)` and `all(dataset)`. A blank-node shape is written
 inline. Every object has `$node` (the RDF/JS term) and `$shape` (the shape's

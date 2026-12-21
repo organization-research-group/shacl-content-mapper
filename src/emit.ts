@@ -188,9 +188,12 @@ function typeOf(value: ValueType, indent: string): Fragment {
 
 const REPRESENTATION_TYPES: Record<Representation, string> = {
   string: "string",
-  number: "number",
+  integer: "number",
+  decimal: "number",
+  double: "number",
   boolean: "boolean",
-  date: "$rt.DateValue",
+  dateTime: "$rt.DateValue",
+  dateTimeStamp: "$rt.DateValue",
   langString: "$rt.LangString",
   term: "$rt.Literal",
 };
@@ -198,13 +201,16 @@ const REPRESENTATION_TYPES: Record<Representation, string> = {
 function enumType(value: EnumValue): string {
   if (value.kind === "iri") return JSON.stringify(value.value);
   switch (value.as) {
-    case "number":
+    case "integer":
+    case "decimal":
+    case "double":
       return String(Number(value.value));
     case "boolean":
       return String(value.value === "true" || value.value === "1");
     case "string":
       return JSON.stringify(value.value);
-    case "date":
+    case "dateTime":
+    case "dateTimeStamp":
     case "langString":
     case "term":
       // No literal type exists for these, so the enum widens to the representation.

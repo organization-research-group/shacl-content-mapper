@@ -51,7 +51,8 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 
 ### Value type (§4.1)
 
-- [x] `sh:datatype` with `xsd:string`, `xsd:anyURI`, `xsd:boolean`, the common numeric types, `xsd:dateTime`
+- [x] `sh:datatype` with `xsd:string`, `xsd:anyURI`, `xsd:boolean`, the common numeric types, `xsd:dateTime`. The lexical form is checked. A dateTime without a timezone is read as UTC
+- [ ] The bounds of the derived integer types (`xsd:int`, `xsd:nonNegativeInteger`, …). They are read as `xsd:integer`
 - [x] `sh:datatype rdf:langString`
 - [x] Any other `sh:datatype`, as an RDF/JS `Literal`. The lexical form is not checked
 - [ ] `xsd:date`, `xsd:time`, `xsd:gYear`, durations as something better than a `Literal`

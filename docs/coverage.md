@@ -1,9 +1,8 @@
 # Coverage
 
 A tick means the mapper supports the stated behavior today. For a mapped
-property that includes both its generated type and runtime conversion.
-The prototype checks properties lazily. [Step 1 of the plan](plan.md)
-moves those checks to object construction.
+property that includes both its generated type and runtime conversion,
+which happens when the object is constructed.
 
 An empty box marks a mapping or tooling gap. Checks that only establish
 conformance are listed [separately](#external-validation).

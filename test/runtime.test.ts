@@ -24,7 +24,7 @@ const data = (turtle: string) =>
 // The generated interfaces are what type these objects in real use.
 const widget = (store: Store, node: string) => WidgetShape.from(store, EX + node) as any;
 
-test("accessors return what the generated types promise", () => {
+test("a mapped object has what the generated types promise", () => {
   const store = data(`
     ex:w a ex:Widget ; ex:label "Gear" ; ex:weight 2.5 ; ex:tag "tandwiel"@nl ; ex:status "final" ;
       ex:size 3 ; ex:maker ex:m ; ex:part ex:w2 ; ex:origin [ ex:country "NL" ] ; ex:homepage <${EX}gear> .
@@ -58,44 +58,82 @@ test("accessors return what the generated types promise", () => {
   );
 });
 
-test("reading a property that violates the shape throws", () => {
+test("a node is mapped in full, so one it leads to that does not fit fails it", () => {
   const store = data(`
-    ex:none a ex:Widget ; ex:status "final" .
-    ex:two a ex:Widget ; ex:label "A", "B" ; ex:weight 1.0, 2.0 .
-    ex:wrong a ex:Widget ; ex:label 42 ; ex:status "lost" ; ex:weight "heavy"^^xsd:decimal ; ex:homepage "text" .`);
-  const reading = (node: string, property: string) => () => widget(store, node)[property];
-  assert.throws(reading("none", "label"), /expected exactly 1 value\(s\), found 0/);
-  assert.throws(reading("two", "label"), /expected exactly 1 value\(s\), found 2/);
-  assert.throws(reading("two", "weight"), /expected at most 1 value\(s\), found 2/);
-  assert.throws(reading("wrong", "label"), /is not a literal of datatype/);
-  assert.throws(reading("wrong", "status"), /is not one of "draft", "final"/);
-  assert.throws(reading("wrong", "weight"), /is not a valid number/);
-  assert.throws(reading("wrong", "homepage"), ShapeError);
-  // Wrapping is lazy: a broken node only fails where it is broken.
-  assert.equal(reading("none", "status")(), "final");
+    ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" ; ex:part ex:w2 .
+    ex:w2 a ex:Widget ; ex:label "Tooth" ; ex:status "draft" ; ex:maker ex:m .
+    ex:m a ex:Maker .`);
+  const noName =
+    /MakerShape\.fullName of <http:\/\/example\.org\/m>: expected exactly 1 value\(s\), found 0/;
+  assert.throws(() => WidgetShape.from(store, `${EX}w`), noName);
+  assert.throws(() => WidgetShape.all(store), noName);
+  // Every property holds its value, so nothing is left to read or to fail.
+  const tooth = widget(data(`ex:w2 ex:label "Tooth" ; ex:status "draft" .`), "w2");
+  for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(tooth)))
+    assert.equal(descriptor.get, undefined);
+});
+
+test("from maps the node it is given, and all maps each target once", () => {
+  const parsedTargets = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+    ex:Thing a sh:NodeShape ; sh:targetClass ex:A, ex:B ; sh:property [ sh:path ex:next ; sh:node ex:Thing ] .`);
+  assert.ok(parsedTargets.ok);
+  const { Thing } = instantiate(buildModel(parsedTargets.turtle));
+  assert.ok(Thing);
+  const store = data(
+    `ex:both a ex:A, ex:B ; ex:next ex:a . ex:a a ex:A . ex:other a ex:C ; ex:next ex:both .`,
+  );
+  const nodes = (things: unknown[]) =>
+    things.map((thing: any) => thing.$node.value.slice(EX.length)).sort();
+  assert.deepEqual(nodes(Thing.all(store)), ["a", "both"]);
+  assert.deepEqual(Thing.all(data(`ex:other a ex:C .`)), []);
+  // A node need not be a target, and may be given as a term.
+  assert.deepEqual(nodes((Thing.from(store, `${EX}other`) as any).next), ["both"]);
+  assert.deepEqual(nodes([Thing.from(store, store.getSubjects(null, null, null)[0]!)]), ["both"]);
+});
+
+test("a node shared by two objects, or reached again through a cycle, is one object", () => {
+  const store = data(`
+    ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" ; ex:part ex:w2 ; ex:maker ex:m .
+    ex:w2 a ex:Widget ; ex:label "Tooth" ; ex:status "draft" ; ex:maker ex:m .
+    ex:m a ex:Maker ; ex:name "Ada" .`);
+  const w = widget(store, "w");
+  assert.equal(w.part[0].partOf[0], w);
+  assert.equal(w.part[0].maker, w.maker);
+  const [first, second] = WidgetShape.all(store) as any[];
+  assert.equal(first.maker, second.maker);
+  // Each call makes its own.
+  assert.notEqual(widget(store, "w"), w);
+});
+
+test("a node that does not fit its shape is not mapped", () => {
+  const mapping = (properties: string) => () => widget(data(`ex:w ${properties} .`), "w");
+  const fits = `ex:label "Gear" ; ex:status "final"`;
+  assert.equal(mapping(fits)().label, "Gear");
+  assert.throws(
+    mapping(`ex:status "final"`),
+    /WidgetShape\.label of <.*w>: expected exactly 1 value\(s\), found 0/,
+  );
+  assert.throws(mapping(`${fits} ; ex:label "B"`), /expected exactly 1 value\(s\), found 2/);
+  assert.throws(mapping(`${fits} ; ex:weight 1.0, 2.0`), /expected at most 1 value\(s\), found 2/);
+  assert.throws(mapping(`ex:label 42 ; ex:status "final"`), /is not a literal of datatype/);
+  assert.throws(mapping(`ex:label "Gear" ; ex:status "lost"`), /is not one of "draft", "final"/);
+  assert.throws(mapping(`${fits} ; ex:weight "heavy"^^xsd:decimal`), /is not a valid number/);
+  assert.throws(mapping(`${fits} ; ex:homepage "text"`), ShapeError);
 });
 
 test("properties are the object's own, so a copy has them", () => {
-  const store = data(`
-    ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" .
-    ex:none a ex:Widget ; ex:status "final" .`);
-  const w = widget(store, "w");
+  const w = widget(data(`ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" .`), "w");
   assert.deepEqual(Object.keys(w).slice(0, 4), ["$shape", "$node", "label", "weight"]);
   const copy = { ...w };
   assert.equal(copy.label, "Gear");
   assert.equal(copy.toJSON, undefined);
-  // Copying reads every property.
-  assert.throws(
-    () => ({ ...widget(store, "none") }),
-    /WidgetShape\.label .* expected exactly 1 value\(s\), found 0/,
-  );
 });
 
 test("JSON holds nested shapes in full, and stops where the data loops", () => {
   const store = data(`
     ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" ; ex:part ex:w2 ; ex:origin [ ex:country "NL" ] .
-    ex:w2 a ex:Widget ; ex:label "Tooth" ; ex:status "draft" .
-    ex:none a ex:Widget ; ex:status "final" .`);
+    ex:w2 a ex:Widget ; ex:label "Tooth" ; ex:status "draft" .`);
   const json = JSON.parse(JSON.stringify(widget(store, "w")));
   const node = { termType: "NamedNode", value: `${EX}w` };
   assert.partialDeepStrictEqual(json, {
@@ -109,7 +147,6 @@ test("JSON holds nested shapes in full, and stops where the data loops", () => {
   assert.equal(json.part[0].label, "Tooth");
   // w2 is part of w, which is being written further up.
   assert.deepEqual(json.part[0].partOf, [{ $shape: "WidgetShape", $node: node }]);
-  assert.throws(() => JSON.stringify(widget(store, "none")), ShapeError);
 });
 
 test("a literal must have the lexical form of its datatype", () => {
@@ -214,8 +251,10 @@ test("sh:nodeKind sh:IRI beside sh:node or sh:or rejects a blank node", () => {
   assert.ok(Book);
   const store = data(`
     ex:named ex:author ex:ada ; ex:publisher ex:press ; ex:about ex:ada .
-    ex:blank ex:author [ a ex:PersonClass ] ; ex:publisher [ a ex:PressClass ] ;
-      ex:about [ a ex:PersonClass ] ; ex:reviewer [ a ex:PersonClass ] .
+    ex:blankAuthor ex:author [ a ex:PersonClass ] .
+    ex:blankPublisher ex:publisher [ a ex:PressClass ] .
+    ex:blankAbout ex:about [ a ex:PersonClass ] .
+    ex:blankReviewer ex:reviewer [ a ex:PersonClass ] .
     ex:ada a ex:PersonClass . ex:press a ex:PressClass .`);
   const book = (node: string) => Book.from(store, EX + node) as any;
   const shapes = (values: any[]) => values.map((each) => each.$shape);
@@ -223,16 +262,16 @@ test("sh:nodeKind sh:IRI beside sh:node or sh:or rejects a blank node", () => {
   assert.deepEqual(shapes(book("named").author), ["Person"]);
   assert.deepEqual(shapes(book("named").publisher), ["Press"]);
   assert.deepEqual(shapes(book("named").about), ["Person"]);
-  assert.throws(() => book("blank").author, /Book\.author of .*: _:\S+ is not an IRI$/);
-  assert.throws(() => book("blank").publisher, /Book\.publisher of .*: _:\S+ is not an IRI$/);
+  assert.throws(() => book("blankAuthor"), /Book\.author of .*: _:\S+ is not an IRI$/);
+  assert.throws(() => book("blankPublisher"), /Book\.publisher of .*: _:\S+ is not an IRI$/);
   assert.throws(
-    () => book("blank").about,
+    () => book("blankAbout"),
     /is not an IRI that is a node for Person .*, or a node for Press/,
   );
-  assert.deepEqual(shapes(book("blank").reviewer), ["Person"]);
+  assert.deepEqual(shapes(book("blankReviewer").reviewer), ["Person"]);
 });
 
-test("a value where the shape is not described throws when it is read", () => {
+test("a value where the shape is not described fails the mapping", () => {
   const undescribed = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
     ex:Book a sh:NodeShape ; sh:targetClass ex:BookClass ;
@@ -242,41 +281,46 @@ test("a value where the shape is not described throws when it is read", () => {
   const { Book } = instantiate(buildModel(undescribed.turtle));
   assert.ok(Book);
   const store = data(`
-    ex:b1 a ex:BookClass ; ex:author ex:ada ; ex:about ex:b2, ex:ada .
-    ex:b2 a ex:BookClass ; ex:about ex:b1 .`);
+    ex:b1 a ex:BookClass ; ex:author ex:ada .
+    ex:b2 a ex:BookClass ; ex:about ex:b3 .
+    ex:b3 a ex:BookClass ; ex:about ex:b2, ex:ada .`);
   const book = (node: string) => Book.from(store, EX + node) as any;
   const message =
     /<http:\/\/example\.org\/ada> is not .*a node for <http:\/\/example\.org\/PersonShap>, which the shapes file does not describe/;
-  assert.throws(() => book("b1").author, message);
-  assert.throws(() => book("b1").about, message);
+  assert.throws(() => book("b1"), message);
+  assert.throws(() => book("b3"), message);
   // Nothing has to be converted, and the other members of a union still work.
-  assert.deepEqual(book("b2").author, []);
+  const fits = data(`ex:b2 a ex:BookClass ; ex:about ex:b3 . ex:b3 a ex:BookClass .`);
+  assert.deepEqual((Book.from(fits, `${EX}b2`) as any).author, []);
   assert.deepEqual(
-    book("b2").about.map((each: any) => each.$shape),
+    (Book.from(fits, `${EX}b2`) as any).about.map((each: any) => each.$shape),
     ["Book"],
   );
 });
 
 test("an RDF list is read in order, duplicates included", () => {
-  const store = data(`
-    ex:w ex:steps ( "cut" "fold" "cut" ) ; ex:makers ( ex:bo ex:ada ex:bo ) .
-    ex:ada ex:name "Ada" . ex:bo ex:name "Bo" .
-    ex:bare ex:label "no lists" .
-    ex:empty ex:steps () .
-    ex:notList ex:steps ex:ada .
-    ex:mixed ex:steps ( "cut" 2 ) .
-    ex:forked ex:steps [ rdf:first "a", "b" ; rdf:rest rdf:nil ] .`);
-  const w = widget(store, "w");
+  const withLists = (lists: string) =>
+    widget(
+      data(
+        `ex:w ex:label "Gear" ; ex:status "final" ${lists} . ex:ada ex:name "Ada" . ex:bo ex:name "Bo" .`,
+      ),
+      "w",
+    );
+  const w = withLists(`; ex:steps ( "cut" "fold" "cut" ) ; ex:makers ( ex:bo ex:ada ex:bo )`);
   assert.deepEqual(w.steps, ["cut", "fold", "cut"]);
   assert.deepEqual(
     w.makers.map((maker: any) => maker.fullName),
     ["Bo", "Ada", "Bo"],
   );
-  assert.equal(widget(store, "bare").steps, undefined);
-  assert.deepEqual(widget(store, "empty").steps, []);
-  assert.throws(() => widget(store, "notList").steps, /is not a well-formed RDF list/);
-  assert.throws(() => widget(store, "mixed").steps, /is not a literal of datatype/);
-  assert.throws(() => widget(store, "forked").steps, /is not a well-formed RDF list/);
+  assert.equal(w.makers[0], w.makers[2]);
+  assert.equal(withLists("").steps, undefined);
+  assert.deepEqual(withLists(`; ex:steps ()`).steps, []);
+  assert.throws(() => withLists(`; ex:steps ex:ada`), /is not a well-formed RDF list/);
+  assert.throws(() => withLists(`; ex:steps ( "cut" 2 )`), /is not a literal of datatype/);
+  assert.throws(
+    () => withLists(`; ex:steps [ rdf:first "a", "b" ; rdf:rest rdf:nil ]`),
+    /is not a well-formed RDF list/,
+  );
 });
 
 test("paths yield each reachable node once, and closures terminate on cycles", () => {

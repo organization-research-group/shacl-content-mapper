@@ -1,10 +1,12 @@
-// The runtime half: the types the generated module refers to, and accessors
-// that read an RDF/JS dataset according to the model the types came from.
+// The runtime half: the types the generated module refers to, and the code
+// that maps an RDF/JS dataset to objects of those types, according to the
+// model the types came from.
 //
-// An accessor checks what its type claims when it is read: cardinality, term
-// kind, datatype, lexical form. Data that does not fit raises a ShapeError; it
-// never produces a value of the wrong type. Constraints that types cannot
-// express (sh:pattern, ranges, SPARQL) are not checked.
+// A node is mapped in full before it is returned: every property, and every
+// node those refer to. What a type claims is checked on the way: cardinality,
+// term kind, datatype, lexical form. Data that does not fit raises a
+// ShapeError; it never produces a value of the wrong type. Constraints that
+// types cannot express (sh:pattern, ranges, SPARQL) are not checked.
 
 import type { DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
 import { shapeNamed } from "./ir.ts";
@@ -34,9 +36,9 @@ export interface Shape<T> {
   readonly name: string;
   readonly iri: IRI;
   readonly targetClasses: readonly IRI[];
-  /** Wraps a node. Nothing is read until a property is accessed. */
+  /** Maps a node, whatever its type. Throws a `ShapeError` if it, or a node it leads to, does not fit. */
   from(dataset: DatasetCore, node: Term | IRI): T;
-  /** Wraps every node whose `rdf:type` is one of the target classes. */
+  /** Maps every node whose `rdf:type` is one of the target classes. Throws a `ShapeError` if one does not fit. */
   all(dataset: DatasetCore): T[];
 }
 
@@ -49,65 +51,89 @@ const RDF_TYPE = RDF + "type";
 const FIRST: Path = { kind: "predicate", iri: RDF + "first" };
 const REST: Path = { kind: "predicate", iri: RDF + "rest" };
 
-/** Makes the value for a node that a shape describes. */
-type Make = (shape: ShapeModel, name: string | null, dataset: DatasetCore, node: Term) => unknown;
+/** What a shape makes of a node: the two fields every such object has, then one per property. */
+type Mapped = { $shape: string | null; $node: Term; [property: string]: unknown };
+
+/** Every object a shape has made, which is how `toJSON` tells them from other values. */
+const mapped = new WeakSet<object>();
+const isMapped = (value: unknown): value is Mapped =>
+  typeof value === "object" && value !== null && mapped.has(value);
 
 /** Model -> shape objects, keyed by exported name. */
 export function instantiate(model: Model): Record<string, Shape<unknown>> {
-  /** An object with a getter for each property of the shape. */
-  function wrap(shape: ShapeModel, name: string | null, dataset: DatasetCore, node: Term): object {
-    const getters = shape.properties.map((property) => [
-      property.name,
-      { enumerable: true, get: () => read(property, name, dataset, node, wrap) },
-    ]);
-    return Object.defineProperties(
-      {},
+  return Object.fromEntries(
+    Object.values(model.shapes).map((shape): [string, Shape<unknown>] => [
+      shape.name,
       {
-        $shape: { value: name, enumerable: true },
-        $node: { value: node, enumerable: true },
-        // Not enumerable, so a copy of the object does not carry it.
-        toJSON: { value: () => plain([])(shape, name, dataset, node) },
-        ...Object.fromEntries(getters),
+        name: shape.name,
+        iri: shape.iri,
+        targetClasses: shape.targetClasses,
+        from: (dataset, node) =>
+          new Mapping(model, dataset).object(
+            shape,
+            shape.name,
+            typeof node === "string" ? namedNode(node) : node,
+          ),
+        all(dataset) {
+          const mapping = new Mapping(model, dataset);
+          return targets(shape, dataset).map((node) => mapping.object(shape, shape.name, node));
+        },
       },
-    );
+    ]),
+  );
+}
+
+/** The nodes whose `rdf:type` is one of the shape's target classes, once each. */
+function targets(shape: ShapeModel, dataset: DatasetCore): Term[] {
+  const instances = shape.targetClasses.flatMap((cls) => [
+    ...dataset.match(null, namedNode(RDF_TYPE), namedNode(cls)),
+  ]);
+  return distinct(instances.map((quad) => quad.subject));
+}
+
+/**
+ * One call to `from` or `all`. It maps a node once for each shape that
+ * describes it, so nodes that share a value share the object, and a cycle in
+ * the data is a cycle of objects.
+ */
+class Mapping {
+  private readonly model: Model;
+  private readonly dataset: DatasetCore;
+  private readonly objects = new Map<ShapeModel, Map<string, Mapped>>();
+
+  constructor(model: Model, dataset: DatasetCore) {
+    this.model = model;
+    this.dataset = dataset;
   }
 
-  /**
-   * Makes what `toJSON` returns: an object holding the value of every
-   * property. Each read makes new objects, so JSON.stringify cannot see a
-   * cycle in the data. A node that is already being written further up
-   * therefore gets only `$shape` and `$node`.
-   */
-  function plain(above: readonly { shape: ShapeModel; node: Term }[]): Make {
-    return (shape, name, dataset, node) => {
-      const written = { $shape: name, $node: node };
-      if (above.some((each) => each.shape === shape && each.node.equals(node))) return written;
-      const nested = plain([...above, { shape, node }]);
-      const values = shape.properties.map((property) => [
-        property.name,
-        read(property, name, dataset, node, nested),
-      ]);
-      return { ...written, ...Object.fromEntries(values) };
-    };
+  /** The object `shape` makes of `node`, with every property read. */
+  object(shape: ShapeModel, name: string | null, node: Term): Mapped {
+    const ofShape = this.objects.get(shape) ?? new Map<string, Mapped>();
+    this.objects.set(shape, ofShape);
+    const existing = ofShape.get(termKey(node));
+    if (existing) return existing;
+
+    const made: Mapped = { $shape: name, $node: node };
+    // Not enumerable, so a copy of the object does not carry it.
+    Object.defineProperty(made, "toJSON", { value: () => plain(made, []) });
+    mapped.add(made);
+    // Registered before its properties are read, so that a cycle ends here.
+    ofShape.set(termKey(node), made);
+    for (const property of shape.properties) made[property.name] = this.read(property, name, node);
+    return made;
   }
 
-  function read(
-    property: Property,
-    shape: string | null,
-    dataset: DatasetCore,
-    node: Term,
-    make: Make,
-  ): unknown {
+  private read(property: Property, shape: string | null, node: Term): unknown {
     const { path, cardinality, value } = property;
-    const where = `${shape ?? "(anonymous shape)"}.${property.name} of <${node.value}>`;
-    const terms = follow(dataset, path, [node], false);
+    const where = `${shape ?? "(anonymous shape)"}.${property.name} of ${describeTerm(node)}`;
+    const terms = follow(this.dataset, path, [node], false);
     const expect = (min: number, max: number) => {
       if (terms.length < min || terms.length > max)
         throw new ShapeError(
           `${where}: expected ${describeCount(min, max)}, found ${terms.length}`,
         );
     };
-    const values = () => terms.map((term) => convert(term, value, dataset, where, make));
+    const values = () => terms.map((term) => this.convert(term, value, where));
     switch (cardinality.kind) {
       case "one":
         expect(1, 1);
@@ -121,15 +147,9 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
     }
   }
 
-  function convert(
-    term: Term,
-    type: ValueType,
-    dataset: DatasetCore,
-    where: string,
-    make: Make,
-  ): unknown {
+  private convert(term: Term, type: ValueType, where: string): unknown {
     const mismatch = () =>
-      new ShapeError(`${where}: ${describeTerm(term)} is not ${expected(type)}`);
+      new ShapeError(`${where}: ${describeTerm(term)} is not ${this.expected(type)}`);
     switch (type.kind) {
       case "literal":
         if (term.termType !== "Literal" || term.datatype.value !== type.datatype) throw mismatch();
@@ -140,7 +160,7 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
       case "iriOnly":
         if (term.termType !== "NamedNode")
           throw new ShapeError(`${where}: ${describeTerm(term)} is not an IRI`);
-        return convert(term, type.value, dataset, where, make);
+        return this.convert(term, type.value, where);
       case "term":
         return term;
       case "enum": {
@@ -153,10 +173,10 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
       }
       case "shape":
         if (!isNode(term)) throw mismatch();
-        return make(shapeNamed(model, type.name), type.name, dataset, term);
+        return this.object(shapeNamed(this.model, type.name), type.name, term);
       case "inline":
         if (!isNode(term)) throw mismatch();
-        return make(type.shape, null, dataset, term);
+        return this.object(type.shape, null, term);
       case "undescribed":
         // Nothing says what the value should be, so no term fits.
         throw mismatch();
@@ -164,8 +184,8 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
         const members: unknown[] = [];
         const cells = new Set<string>();
         for (let cell = term; !isNil(cell);) {
-          const [first, ...otherFirsts] = follow(dataset, FIRST, [cell], false);
-          const [rest, ...otherRests] = follow(dataset, REST, [cell], false);
+          const [first, ...otherFirsts] = follow(this.dataset, FIRST, [cell], false);
+          const [rest, ...otherRests] = follow(this.dataset, REST, [cell], false);
           if (
             !first ||
             !rest ||
@@ -174,15 +194,15 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
           )
             throw new ShapeError(`${where}: ${describeTerm(term)} is not a well-formed RDF list`);
           cells.add(termKey(cell));
-          members.push(convert(first, type.member, dataset, where, make));
+          members.push(this.convert(first, type.member, where));
           cell = rest;
         }
         return members;
       }
       case "union": {
-        const member = type.members.find((candidate) => accepts(term, candidate, dataset));
+        const member = type.members.find((candidate) => this.accepts(term, candidate));
         if (!member) throw mismatch();
-        return convert(term, member, dataset, where, make);
+        return this.convert(term, member, where);
       }
     }
   }
@@ -192,75 +212,70 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
    * properties. Shapes are told apart by target class, the only cheap signal.
    * A shape without one accepts any node.
    */
-  function accepts(term: Term, type: ValueType, dataset: DatasetCore): boolean {
+  private accepts(term: Term, type: ValueType): boolean {
     switch (type.kind) {
       case "literal":
         return term.termType === "Literal" && term.datatype.value === type.datatype;
       case "iri":
         return term.termType === "NamedNode";
       case "iriOnly":
-        return term.termType === "NamedNode" && accepts(term, type.value, dataset);
+        return term.termType === "NamedNode" && this.accepts(term, type.value);
       case "term":
         return true;
       case "enum":
         return type.values.some((value) => sameTerm(term, value));
       case "list":
-        return isNil(term) || follow(dataset, FIRST, [term], false).length > 0;
+        return isNil(term) || follow(this.dataset, FIRST, [term], false).length > 0;
       case "union":
-        return type.members.some((member) => accepts(term, member, dataset));
+        return type.members.some((member) => this.accepts(term, member));
       case "shape":
-        return isNode(term) && hasTargetClass(term, shapeNamed(model, type.name), dataset);
+        return (
+          isNode(term) && hasTargetClass(term, shapeNamed(this.model, type.name), this.dataset)
+        );
       case "inline":
-        return isNode(term) && hasTargetClass(term, type.shape, dataset);
+        return isNode(term) && hasTargetClass(term, type.shape, this.dataset);
       case "undescribed":
         return false;
     }
   }
 
-  function expected(type: ValueType): string {
+  private expected(type: ValueType): string {
     switch (type.kind) {
       case "literal":
         return `a literal of datatype <${type.datatype}>`;
       case "iri":
         return "an IRI";
       case "iriOnly":
-        return `an IRI that is ${expected(type.value)}`;
+        return `an IRI that is ${this.expected(type.value)}`;
       case "term":
         return "a term";
       case "enum":
         return `one of ${type.values.map((value) => JSON.stringify(value.value)).join(", ")}`;
       case "list":
-        return `an RDF list of ${expected(type.member)}`;
+        return `an RDF list of ${this.expected(type.member)}`;
       case "union":
-        return type.members.map(expected).join(", or ");
+        return type.members.map((member) => this.expected(member)).join(", or ");
       case "shape":
-        return `a node for ${type.name}${describeTargets(shapeNamed(model, type.name))}`;
+        return `a node for ${type.name}${describeTargets(shapeNamed(this.model, type.name))}`;
       case "inline":
         return `a node for an anonymous shape${describeTargets(type.shape)}`;
       case "undescribed":
         return `a node for <${type.iri}>, which the shapes file does not describe`;
     }
   }
+}
 
-  return Object.fromEntries(
-    Object.values(model.shapes).map((shape): [string, Shape<unknown>] => [
-      shape.name,
-      {
-        name: shape.name,
-        iri: shape.iri,
-        targetClasses: shape.targetClasses,
-        from: (dataset, node) =>
-          wrap(shape, shape.name, dataset, typeof node === "string" ? namedNode(node) : node),
-        all(dataset) {
-          const nodes = new Map<string, Term>();
-          for (const cls of shape.targetClasses)
-            for (const { subject } of dataset.match(null, namedNode(RDF_TYPE), namedNode(cls)))
-              nodes.set(`${subject.termType} ${subject.value}`, subject);
-          return [...nodes.values()].map((node) => wrap(shape, shape.name, dataset, node));
-        },
-      },
-    ]),
-  );
+/**
+ * What `toJSON` returns: the same values, with each mapped object copied.
+ * One that is already being written further up has only `$shape` and
+ * `$node`, so a cycle ends there.
+ */
+function plain(value: unknown, above: readonly Mapped[]): unknown {
+  if (Array.isArray(value)) return value.map((each) => plain(each, above));
+  if (!isMapped(value)) return value;
+  if (above.includes(value)) return { $shape: value.$shape, $node: value.$node };
+  const below = [...above, value];
+  return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, plain(each, below)]));
 }
 
 /** The value nodes of a path: every node reached from `starts`, once each. */

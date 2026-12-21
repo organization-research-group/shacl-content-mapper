@@ -9,10 +9,10 @@ runtime built from the same model. Nothing is generated on disk.
 > generated TypeScript representation, following SHACL semantics wherever
 > possible. Mapping success makes no claim about SHACL conformance.
 
-**Today the prototype checks properties on read.** A getter can still
-throw `ShapeError`. The [plan](docs/plan.md) moves those checks into
-`from()` and `all()` and adds `safeFrom()` and `safeAll()` for callers
-who want mapping errors returned as data.
+`from()` and `all()` map a node in full, with every node it leads to, and
+throw `ShapeError` if one does not fit. The [plan](docs/plan.md) adds
+`safeFrom()` and `safeAll()` for callers who want mapping errors returned
+as data.
 
 <!-- prettier-ignore -->
 ```ts
@@ -32,17 +32,17 @@ The mapper answers “Can I represent this data as the generated TypeScript
 type?” A separate validator answers “Does the data conform to the shapes?”
 The mapper runs without a validation engine.
 
-| Constraint                   | Mapper today                                        | [SHACL validator](https://www.w3.org/TR/shacl/)                |
-| ---------------------------- | --------------------------------------------------- | -------------------------------------------------------------- |
-| `sh:minCount`, `sh:maxCount` | Counts distinct value nodes for mapped properties   | Counts distinct value nodes for all applicable property shapes |
-| `sh:datatype`                | Checks datatype and converts supported literals     | Checks datatype and applicable lexical rules                   |
-| `sh:nodeKind`                | Checks `sh:IRI`                                     | Checks all six kinds                                           |
-| `sh:in`                      | Checks membership and converts the value            | Checks membership                                              |
-| `sh:node`                    | Wraps the node and checks nested properties as read | Checks conformance to the referenced shape                     |
-| `sh:or`                      | Selects a union member                              | Requires at least one conforming member                        |
-| `sh:xone`                    | Selects a union member                              | Requires exactly one conforming member                         |
-| `sh:pattern`, `sh:closed`    | Leaves these unchecked                              | Checks the pattern or allowed predicates                       |
-| `sh:sparql`                  | Outside scope                                       | Requires SHACL-SPARQL support                                  |
+| Constraint                   | Mapper today                                      | [SHACL validator](https://www.w3.org/TR/shacl/)                |
+| ---------------------------- | ------------------------------------------------- | -------------------------------------------------------------- |
+| `sh:minCount`, `sh:maxCount` | Counts distinct value nodes for mapped properties | Counts distinct value nodes for all applicable property shapes |
+| `sh:datatype`                | Checks datatype and converts supported literals   | Checks datatype and applicable lexical rules                   |
+| `sh:nodeKind`                | Checks `sh:IRI`                                   | Checks all six kinds                                           |
+| `sh:in`                      | Checks membership and converts the value          | Checks membership                                              |
+| `sh:node`                    | Maps the node with the referenced shape           | Checks conformance to the referenced shape                     |
+| `sh:or`                      | Selects a union member                            | Requires at least one conforming member                        |
+| `sh:xone`                    | Selects a union member                            | Requires exactly one conforming member                         |
+| `sh:pattern`, `sh:closed`    | Leaves these unchecked                            | Checks the pattern or allowed predicates                       |
+| `sh:sparql`                  | Outside scope                                     | Requires SHACL-SPARQL support                                  |
 
 A title can map to a string even if it fails a pattern. Conversely, a
 publisher can satisfy a union member's constraints yet lack the `rdf:type`
@@ -98,13 +98,13 @@ x.shapes.ttl
 
 The types and the runtime come from one model, and choices both must agree
 on (cardinality, how a literal is represented) are stored in the model as
-tags that both switch over. Each accessor checks what its type claims when
-it is read, so the types do not depend on a separate validator. Data that
-does not fit raises a `ShapeError` at the property that is wrong.
+tags that both switch over. Mapping a node checks what each type claims, so
+the types do not depend on a separate validator. Data that does not fit
+raises a `ShapeError` at the property that is wrong.
 
 ## Shapes
 
-| SHACL                                          | Type                                          | Checked on read                     |
+| SHACL                                          | Type                                          | Checked                             |
 | ---------------------------------------------- | --------------------------------------------- | ----------------------------------- |
 | `sh:minCount 1`, `sh:maxCount 1`               | `T`                                           | exactly one value                   |
 | `sh:maxCount 1`                                | `T \| undefined`                              | at most one value                   |
@@ -138,13 +138,13 @@ x.shapes.ttl(5,47): error TS2304: Cannot find name 'PersonShap_is_not_described_
 ```
 
 A shape described in another file is reported too, because shapes cannot yet
-span files. At runtime, reading a value of such a property throws.
+span files. At runtime, a value of such a property fails the mapping.
 
-Properties are getters on the object itself. Copying an object with `{ ...book }`
-or passing it to `JSON.stringify` reads all of them, and throws if one breaks
-the shape. JSON holds nested shapes in full. A node that is already being
-written further up has only `$shape` and `$node`, so data with a cycle ends
-there.
+Properties are plain values on the object itself, so `{ ...book }` copies
+them and nothing is read from the dataset afterwards. Within one call, a
+node that several objects refer to is one object, and a cycle in the data is
+a cycle of objects. JSON holds nested shapes in full. A node that is already
+being written further up has only `$shape` and `$node`, so a cycle ends there.
 
 One constraint decides a property's type: the first that is present of a
 nested list-member property, `sh:node`, `sh:or`, `sh:xone`, `sh:in`,

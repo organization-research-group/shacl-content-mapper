@@ -12,9 +12,15 @@ const compiler = {
   regex: "(^|/)compile/",
   message: "The runtime and the modules it shares with the compiler must not depend on compile/.",
 };
+// With any extension or none: TypeScript resolves `./runtime.js` to runtime.ts.
 const entryPoint = {
-  regex: "(^|/)(server|loader|register|runtime)\\.ts$",
+  regex: "^\\.{1,2}/(.*/)?(server|loader|register|runtime)(\\.[cm]?[jt]sx?)?$",
   message: "An entry point is for consumers. Import the module that it gets this from.",
+};
+// The package can import itself by name, which reaches the entry points by another way.
+const self = {
+  regex: "^shacl-content-mapper(/|$)",
+  message: "The mapper imports its own modules by relative path, not through its package.",
 };
 const restrict = (files, ...patterns) => ({
   files: files.map((file) => `src/${file}`),
@@ -28,8 +34,8 @@ export default defineConfig(
   tseslint.configs.recommended,
   { files: ["**/test/**"], rules: { "@typescript-eslint/no-explicit-any": "off" } },
   // The last entry that matches a file sets the rule, so each file is in one entry.
-  restrict(["server.ts", "loader.ts", "register.ts"], parser),
-  restrict(["runtime.ts"], parser, compiler),
-  restrict(["runtime/**", ...shared], parser, compiler, entryPoint),
-  restrict(["compile/**"], entryPoint),
+  restrict(["server.ts", "loader.ts", "register.ts"], parser, self),
+  restrict(["runtime.ts"], parser, compiler, self),
+  restrict(["runtime/**", ...shared], parser, compiler, entryPoint, self),
+  restrict(["compile/**"], entryPoint, self),
 );

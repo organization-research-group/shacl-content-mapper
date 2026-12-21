@@ -63,6 +63,50 @@ test("no module behind an entry point imports one", async () => {
   // The directory of the runtime is not its entry point.
   await allowed("runtime/shape.ts", "./mapping.ts");
   await allowed("compile/emit.ts", "../ir.ts");
+  // Nor is a package that has a file of the same name.
+  await allowed("compile/emit.ts", "some-package/register");
+  await allowed("compile/emit.ts", "node:module");
+});
+
+test("an entry point is refused under any extension that resolves to it", async () => {
+  // TypeScript takes `./runtime.js` for runtime.ts, and the build writes that file.
+  for (const extension of [".ts", ".js", ".mjs", ".mts", ""]) {
+    for (const entry of ["server", "loader", "register", "runtime"]) {
+      const why = /An entry point is for consumers/;
+      await refused("compile/transform.ts", `../${entry}${extension}`, why);
+      await refused("runtime/shape.ts", `../${entry}${extension}`, why);
+      await refused("runtime/deeper/x.ts", `../../${entry}${extension}`, why);
+      await refused("ir.ts", `./${entry}${extension}`, why);
+    }
+  }
+  // The compiler is a directory, so the extension of a file in it never mattered.
+  await refused("runtime/mapping.ts", "../compile/shacl.js", /must not depend on compile\//);
+  await refused("runtime.ts", "./compile/transform", /must not depend on compile\//);
+  await refused("ir.ts", "./compile/names.js", /must not depend on compile\//);
+  // A name that only ends like an entry point is another module.
+  await allowed("runtime/shape.ts", "./preloader.ts");
+  await allowed("compile/emit.ts", "./runtime-names.js");
+});
+
+test("no module of the mapper imports the package by its name", async () => {
+  const why = /imports its own modules by relative path/;
+  for (const file of [
+    "runtime.ts",
+    "runtime/shape.ts",
+    "compile/transform.ts",
+    "ir.ts",
+    "namespaces.ts",
+    "protocol.ts",
+    "server.ts",
+    "loader.ts",
+    "register.ts",
+  ]) {
+    await refused(file, "shacl-content-mapper/runtime", why);
+    await refused(file, "shacl-content-mapper/register", why);
+    await refused(file, "shacl-content-mapper", why);
+  }
+  // Another package whose name starts the same is not this one.
+  await allowed("runtime/shape.ts", "shacl-content-mapper-extras");
 });
 
 test("every source file is covered by one of the rules", async () => {

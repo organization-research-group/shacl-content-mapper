@@ -3,6 +3,51 @@
 What to do next, in rough order. [coverage.md](coverage.md) has the full list
 of what is and is not supported.
 
+## Fixes
+
+These come before anything new. One commit each, with tests.
+
+- **Own properties.** Accessors are on the prototype, so `{ ...book }.title`
+  has a type but is `undefined`. Define the getters on each object. Copying
+  an object then reads every property, and throws if one breaks the shape.
+  Add a `toJSON` in the same commit: each read makes a new object, so
+  `JSON.stringify` would otherwise recurse on cyclic data until the stack
+  overflows. It writes nested shapes in full, and only `$shape` and `$node`
+  for a node that is already being written further up.
+- **Colliding names.** When `dc:title` and `schema:title` are in one shape,
+  the first written becomes `title` and the other `title2`, so reordering the
+  Turtle swaps them. Name each by its predicate as written in `sh:path`
+  instead: `book["dc:title"]`, `book["schema:title"]`, and no `title`. That
+  cannot clash with a camel-cased name. A predicate written as a full IRI is
+  named by that IRI. Two property shapes with the same path still need a
+  number.
+- **Undefined shapes.** `sh:node ex:PersonShap` exports an empty interface
+  when nothing in the file describes `ex:PersonShap`. Emit a type name that
+  does not resolve, mapped to the reference, so that TypeScript reports it
+  there. The same goes for members of `sh:or` and `sh:xone`. A mapper
+  diagnostic will not do: it hides every other type error in the project.
+  The name must be one that cannot exist, such as
+  `PersonShap_is_not_described_in_this_file`, because `Event` or `Text` would
+  resolve to the DOM type. Until shapes can span files (step 7), a shape
+  described in another file is reported too.
+- **Drop `dash:ListShape`.** The nested property shape with the list-member
+  path already marks a list, in core SHACL. Do this before the error above,
+  so that it needs no exception.
+- **`sh:nodeKind` beside other constraints.** It is ignored next to `sh:node`
+  or `sh:or`, so a blank node is accepted where the shape says `sh:IRI`. Five
+  property shapes in `org.shapes.ttl` do this, `:Author` and `:Publisher`
+  among them. Check it when the property is read.
+- **Ignored constraints.** Only one kind of constraint decides a property's
+  type. With both `sh:node` and `sh:class`, `sh:class` is ignored without a
+  word. List what was ignored in the doc comment, as unsupported constraints
+  already are. `sh:nodeKind` is not listed once it is checked.
+- **Lexical forms.** The README says these are checked, but `"1.5"` and
+  `"0x10"` are accepted as `xsd:integer` and `"March 7"` as `xsd:dateTime`,
+  while `"INF"`, a valid `xsd:double`, is rejected. Check a literal against
+  the lexical form of its datatype before converting it. A dateTime without a
+  timezone is read in the machine's local zone; read it as UTC, so that the
+  result is repeatable.
+
 ## Small steps
 
 Each of these builds on code that already exists and fits in one commit.
@@ -34,6 +79,13 @@ Each of these builds on code that already exists and fits in one commit.
    the TypeScript language server.
 10. `sh:and`, `sh:not`, `sh:closed`, constraints on node shapes, the other
     target types.
+11. **Subclasses.** Not done: only a node's own `rdf:type` is compared with
+    `sh:targetClass`, while SHACL also counts instances of subclasses. Follow
+    `rdfs:subClassOf` in the dataset, both in `all()` and when telling union
+    members apart, so that the two agree. A node can then match two members
+    of a union: a `bibo:EditedBook` is also a `bibo:Book`. The member that
+    targets the node's own type should win over one that matches through a
+    superclass.
 
 Value ranges, string constraints, `sh:not`, qualified value shapes and
 SPARQL constraints will not become types. Step 5 is the answer for those.

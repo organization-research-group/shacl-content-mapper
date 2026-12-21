@@ -96,7 +96,7 @@ test("names come from sh:name, and from the path when sh:name collides", () => {
         "homepage",
         "docs",
       ],
-      ...["partOf", "makerName", "steps", "makers", "scraps"],
+      ...["partOf", "makerName", "steps", "makers"],
     ],
   );
 });
@@ -130,11 +130,17 @@ test("a nested property with the list-member path makes the value a list", () =>
     kind: "list",
     member: { kind: "shape", name: "MakerShape" },
   });
-  assert.deepEqual(
-    property("scraps").value,
-    { kind: "list", member: { kind: "term" } },
-    "dash:ListShape alone",
-  );
+});
+
+test("sh:node dash:ListShape alone does not make a list", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    @prefix dash: <http://datashapes.org/dash#> .
+    ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:node dash:ListShape ] .`);
+  assert.deepEqual(shapes["S" as ShapeName]?.properties[0]?.value, {
+    kind: "shape",
+    name: "ListShape",
+  });
 });
 
 test("every form of property path is parsed", () => {

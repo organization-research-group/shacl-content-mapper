@@ -132,9 +132,10 @@ test("union members that are shapes are told apart by target class", () => {
 
 test("an RDF list is read in order, duplicates included", () => {
   const store = data(`
-    ex:w ex:steps ( "cut" "fold" "cut" ) ; ex:makers ( ex:bo ex:ada ex:bo ) ; ex:scraps () .
+    ex:w ex:steps ( "cut" "fold" "cut" ) ; ex:makers ( ex:bo ex:ada ex:bo ) .
     ex:ada ex:name "Ada" . ex:bo ex:name "Bo" .
     ex:bare ex:label "no lists" .
+    ex:empty ex:steps () .
     ex:notList ex:steps ex:ada .
     ex:mixed ex:steps ( "cut" 2 ) .
     ex:forked ex:steps [ rdf:first "a", "b" ; rdf:rest rdf:nil ] .`);
@@ -144,8 +145,8 @@ test("an RDF list is read in order, duplicates included", () => {
     w.makers.map((maker: any) => maker.fullName),
     ["Bo", "Ada", "Bo"],
   );
-  assert.deepEqual(w.scraps, []);
   assert.equal(widget(store, "bare").steps, undefined);
+  assert.deepEqual(widget(store, "empty").steps, []);
   assert.throws(() => widget(store, "notList").steps, /is not a well-formed RDF list/);
   assert.throws(() => widget(store, "mixed").steps, /is not a literal of datatype/);
   assert.throws(() => widget(store, "forked").steps, /is not a well-formed RDF list/);

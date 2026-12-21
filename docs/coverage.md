@@ -32,9 +32,8 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 - [ ] `sh:minCount`, `sh:maxCount` on the members of a list
 
 A list is recognised by a nested property shape whose path is
-`( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`, which types the members, or
-by `sh:node dash:ListShape`. It is read cell by cell, so order and
-duplicates are kept.
+`( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`, which types the members. It
+is read cell by cell, so order and duplicates are kept.
 
 A path yields each reachable node once. A path that is not a single
 predicate has no obvious name, so its property shape needs `sh:name`;

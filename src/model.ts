@@ -21,7 +21,6 @@ const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDFS = "http://www.w3.org/2000/01/rdf-schema#";
 const XSD = "http://www.w3.org/2001/XMLSchema#";
 
-const DASH_LIST = "http://datashapes.org/dash#ListShape";
 /** How SHACL addresses the members of an RDF list: `( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`. */
 const LIST_MEMBERS: Path = {
   kind: "sequence",
@@ -206,7 +205,6 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
       return nestedPath && JSON.stringify(path(nestedPath)) === JSON.stringify(LIST_MEMBERS);
     });
     if (members) return { kind: "list", member: valueType(members) };
-    if (has(node, SH + "node", DASH_LIST)) return { kind: "list", member: { kind: "term" } };
 
     const shape = object(node, SH + "node");
     if (shape) return reference(shape);

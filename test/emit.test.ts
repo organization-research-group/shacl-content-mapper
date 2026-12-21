@@ -24,7 +24,6 @@ test("types follow the SHACL constraints", () => {
     `readonly makerName: string | undefined;`, // sequence path
     `readonly steps: readonly string[] | undefined;`, // RDF list of literals
     `readonly makers: readonly MakerShape[] | undefined;`, // RDF list of nodes
-    `readonly scraps: readonly $rt.Term[] | undefined;`, // dash:ListShape without a member shape
     `/** (<http://example.org/maker> / <http://example.org/name>) */`,
     `// Skipped: anonymous property shape: a path that is not a single predicate needs sh:name`,
     `Not expressed in this type: sh:pattern`,

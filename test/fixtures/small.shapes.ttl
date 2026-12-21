@@ -3,7 +3,6 @@
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-@prefix dash: <http://datashapes.org/dash#> .
 
 :WidgetShape
     a sh:NodeShape ;
@@ -36,10 +35,8 @@
     sh:property [
         sh:path ex:makers ;
         sh:maxCount 1 ;
-        sh:node dash:ListShape ;
         sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:node :MakerShape ]
-    ] ;
-    sh:property [ sh:path ex:scraps ; sh:maxCount 1 ; sh:node dash:ListShape ] .
+    ] .
 
 :MakerShape
     a sh:NodeShape ;

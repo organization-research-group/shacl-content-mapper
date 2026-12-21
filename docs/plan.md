@@ -23,9 +23,6 @@ These come before anything new. One commit each, with tests.
   `PersonShap_is_not_described_in_this_file`, because `Event` or `Text` would
   resolve to the DOM type. Until shapes can span files (step 7), a shape
   described in another file is reported too.
-- **Drop `dash:ListShape`.** The nested property shape with the list-member
-  path already marks a list, in core SHACL. Do this before the error above,
-  so that it needs no exception.
 - **`sh:nodeKind` beside other constraints.** It is ignored next to `sh:node`
   or `sh:or`, so a blank node is accepted where the shape says `sh:IRI`. Five
   property shapes in `org.shapes.ttl` do this, `:Author` and `:Publisher`

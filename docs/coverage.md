@@ -130,7 +130,7 @@ to choose a representation without testing full conformance.
 - [ ] Mapper options from `tsconfig.json`
 - [ ] `dynamicConfig` and `watchedFiles`
 - [ ] A bundler plugin
-- [ ] Eager snapshots with shared objects and per-call failure caching
+- [x] Eager snapshots with shared objects and per-call failure caching
 - [x] `safeFrom()` and `safeAll()` return mapping errors as data
 - [ ] An editor extension that hands `.ttl` files to the TypeScript language server
 

@@ -148,7 +148,8 @@ for (const book of books) renderBook(book);
 ```
 
 A node fits only if every node it leads to fits, so a publisher with two
-names fails each book it published. A `ShapeError` has the `root` that was
+names fails each book it published. Within a call it is read once, and
+each of those books gets its own error. A `ShapeError` has the `root` that was
 asked for, the `node` and `shape` with the value that does not fit, the
 `path` from the root to it (property names, and positions in RDF lists) and
 the `reason`:

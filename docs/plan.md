@@ -6,8 +6,8 @@
 > any differences. Mapping success makes no claim about SHACL conformance.
 
 The checks are made where RDF enters the application: `from`, `all`,
-`safeFrom` and `safeAll` map a node in full. The rest of step 1 is still
-to do. Whole-graph validation and SHACL-SPARQL stay outside the library.
+`safeFrom` and `safeAll` map a node in full, as step 1 describes.
+Whole-graph validation and SHACL-SPARQL stay outside the library.
 Keep the mapper independent of any validation engine.
 
 See the [README comparison](../README.md#mapping-and-shacl-validation) and

@@ -4,7 +4,8 @@
 import { emitTypes } from "./emit.ts";
 import type { Emitted } from "./fragment.ts";
 import type { Range } from "../ir.ts";
-import { buildModel, SchemaError } from "./shacl.ts";
+import { SchemaError } from "./declarations.ts";
+import { buildModel } from "./shacl.ts";
 import type { PositionEncoding, TransformResult } from "../protocol.ts";
 import { parseTurtle, type ParsedTurtle } from "./turtle.ts";
 

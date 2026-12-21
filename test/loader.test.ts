@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { load } from "../src/loader.ts";
-import { SchemaError } from "../src/compile/shacl.ts";
+import { SchemaError } from "../src/compile/declarations.ts";
 import { ShapeError } from "../src/runtime.ts";
 import { shapesModuleSource } from "../src/compile/transform.ts";
 import { data, PREFIXES } from "./helpers.ts";

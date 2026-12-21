@@ -16,8 +16,9 @@ runtime values must agree on. Both import paths use `compile/transform.ts`, and 
 the compiler is beside it in `compile/`.
 
 - **Type checking.** TypeScript starts `server.ts`. The transform parses Turtle with source
-  positions in `turtle.ts`. For shapes, `shacl.ts` interprets SHACL and `emit.ts` writes a
-  virtual TypeScript module with mappings back to the Turtle source.
+  positions in `turtle.ts`. `declarations.ts` reads what the graph declares,
+  `shacl.ts` decides what that means for the model and `emit.ts` writes a virtual TypeScript
+  module with mappings back to the Turtle source.
 - **Execution.** `register.ts` installs `loader.ts`. The loader uses the same model builders.
   The resulting JavaScript module embeds the model and calls `instantiate`
   from `runtime.ts`, which exports by name what `runtime/` holds. Keep the runtime

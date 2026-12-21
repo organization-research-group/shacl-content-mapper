@@ -32,6 +32,9 @@ export interface ParsedTurtle {
   objectRange(subject: Term, predicate: string, object: Term): Range | undefined;
 }
 
+/** Where a range starts, to sort by: what has no place in the file comes after everything that has. */
+export const position = (range: { start: number } | undefined) => range?.start ?? Infinity;
+
 export type ParseResult = { ok: true; turtle: ParsedTurtle } | { ok: false; error: TurtleError };
 
 /** What N3.js throws. Lexer errors carry a line but no token. */

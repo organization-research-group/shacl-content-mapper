@@ -107,7 +107,8 @@ compile/               Turtle to virtual declarations, or to the source of a mod
   turtle.ts            parsing, with source positions
   n3-tokens.d.ts       declarations for the token hooks of N3.js
   graph.ts             queries on the store, list cells, property paths
-  shacl.ts             buildModel: what the SHACL constraints come to
+  declarations.ts      what the shapes declare: active properties, counts, targets
+  shacl.ts             buildModel: what those declarations come to
   names.ts             names of properties and exports
   emit.ts              shape model to TypeScript
   fragment.ts          text with span mappings, quoted keys and doc comments
@@ -138,6 +139,7 @@ follow an import one of two ways.
 1. **Type checking.** `server.ts` calls `compile/transform.ts`. For shapes
    that runs `parseTurtle` in `turtle.ts`, `buildModel` in `shacl.ts` and
    `emitTypes` in `emit.ts`. Look in `graph.ts` for how a path is parsed,
+   `declarations.ts` for what is read of a shape before its type is decided,
    `names.ts` for how a property is named, and `fragment.ts` for how a
    generated identifier maps back to the Turtle.
 2. **Execution.** `register.ts` installs `loader.ts`, which calls

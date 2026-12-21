@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { DataFactory } from "n3";
 import type { Property, ShapeName, ValueType } from "../src/ir.ts";
-import { buildModel, SchemaError } from "../src/compile/shacl.ts";
+import { SchemaError } from "../src/compile/declarations.ts";
+import { buildModel } from "../src/compile/shacl.ts";
 import type { ParsedTurtle } from "../src/compile/turtle.ts";
 import { EX, model, parse, PREFIXES } from "./helpers.ts";
 

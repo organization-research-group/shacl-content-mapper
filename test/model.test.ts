@@ -241,6 +241,27 @@ test("a nested property with the list-member path makes the value a list", () =>
   });
 });
 
+test("what is not read at each level is recorded: other node kinds, and counts that are not a property's own", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:a ; sh:nodeKind sh:Literal ; sh:minCount 1 ] ;
+      sh:property [ sh:path ex:b ; sh:nodeKind sh:IRI ; sh:name "b" ; sh:description "B" ] ;
+      sh:property [ sh:path ex:c ; sh:maxCount 1 ; sh:property [
+        sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:name "step" ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 3 ] ] ;
+      sh:property [ sh:path ex:d ; sh:or ( [ sh:datatype xsd:string ; sh:minCount 2 ; sh:nodeKind sh:Literal ] ex:S ) ] .`);
+  assert.deepEqual(
+    shapes["S" as ShapeName]?.properties.map((each) => [each.value.kind, each.untyped]),
+    [
+      ["term", ["sh:nodeKind"]],
+      ["iri", []],
+      ["list", ["sh:maxCount", "sh:minCount"]],
+      ["union", ["sh:minCount", "sh:nodeKind"]],
+    ],
+  );
+});
+
 test("a deactivated property shape is left out, also where it would make a value a list", () => {
   const members = `sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`;
   const { shapes } = model(`

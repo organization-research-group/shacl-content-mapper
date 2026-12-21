@@ -50,10 +50,9 @@ const REPRESENTATIONS: Record<string, Representation> = {
 };
 const representation = (datatype: string): Representation => REPRESENTATIONS[datatype] ?? "term";
 
-/** Property-shape predicates every type accounts for, beside the one constraint that decides the value type. */
-const TYPED = ["path", "name", "nodeKind", "minCount", "maxCount"];
 /** Predicates that constrain nothing. */
 const INERT = [
+  "name",
   "description",
   "order",
   "group",
@@ -62,7 +61,10 @@ const INERT = [
   "defaultValue",
   "deactivated",
 ];
-const UNREPORTED = new Set([...TYPED, ...INERT].map((local) => SH + local));
+/** What is read of a property shape beside its value type: where its values are, and how many there may be. */
+const OF_PROPERTY = ["path", "minCount", "maxCount"];
+/** What is read of the property shape nested in another to say that its values are lists. */
+const OF_LIST_MEMBERS = ["path"];
 
 export function buildModel({ content, store, nodeRange, objectRange }: ParsedTurtle): Model {
   const nn = DataFactory.namedNode;
@@ -207,7 +209,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     const given = new Set(["$shape", "$node", "toJSON"]);
     const taken = new Set([...given, ...named.map((each) => each.name)]);
     const built = named.map(({ propertyShape, path, name, source }): Property => {
-      const { type, omitted } = described(propertyShape);
+      const { type, omitted } = described(propertyShape, OF_PROPERTY);
       const first = !given.has(name);
       given.add(name);
       return {
@@ -233,18 +235,23 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
   /**
    * What the constraints on a property shape, or on a member of `sh:or`, come
    * to. Each is looked at once, so the type and the list of what it leaves
-   * out cannot disagree.
+   * out cannot disagree. `read` names what the caller reads of the node itself.
    */
-  function described(node: Term): Described {
-    return expand(node, () => constraints(node));
+  function described(node: Term, read: readonly string[] = []): Described {
+    return expand(node, () => constraints(node, read));
   }
 
-  function constraints(node: Term): Described {
+  function constraints(node: Term, read: readonly string[]): Described {
     const decided = deciding(node);
+    const iriOnly = object(node, SH + "nodeKind")?.value === SH + "IRI";
+    // The other node kinds are not checked.
+    const used = new Set(
+      [...INERT, ...read, ...(iriOnly ? ["nodeKind"] : [])].map((local) => SH + local),
+    );
     const own = store
       .getPredicates(node, null, null)
       .map((predicate) => predicate.value)
-      .filter((predicate) => predicate.startsWith(SH) && !UNREPORTED.has(predicate))
+      .filter((predicate) => predicate.startsWith(SH) && !used.has(predicate))
       // Only one value of the deciding predicate is used.
       .filter(
         (predicate) =>
@@ -252,8 +259,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       )
       .map((predicate) => `sh:${predicate.slice(SH.length)}`);
     const { type, omitted } = decided ? constrained(node, decided) : exactly({ kind: "term" });
-    if (object(node, SH + "nodeKind")?.value !== SH + "IRI")
-      return { type, omitted: [...own, ...omitted] };
+    if (!iriOnly) return { type, omitted: [...own, ...omitted] };
     // Alone, sh:nodeKind sh:IRI makes the value the IRI itself. Beside another
     // constraint it leaves the type as it is and adds a check.
     const iri: ValueType =
@@ -291,7 +297,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
   ): Described {
     switch (predicate) {
       case "property": {
-        const member = described(constraint);
+        const member = described(constraint, OF_LIST_MEMBERS);
         return { type: { kind: "list", member: member.type }, omitted: member.omitted };
       }
       case "node": {

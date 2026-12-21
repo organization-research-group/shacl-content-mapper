@@ -88,8 +88,8 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 - [x] A numeric member of `sh:in` is a literal type when finite, and `number` for `INF`, `NaN` and overflow
 
 Property doc comments list constraints omitted from the type, including
-extra values of a deciding constraint. Some unsupported node kinds and
-nested list counts are still omitted silently.
+extra values of a deciding constraint. Node kinds other than `sh:IRI` and
+counts on list members are listed too, until they are checked.
 
 ## External validation
 

@@ -110,6 +110,18 @@ test("a reference to a shape the file does not describe is a name that cannot re
   );
 });
 
+test("a constraint that did not decide the type is named in the doc comment", () => {
+  const { text } =
+    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:node ex:S ; sh:class ex:C ; sh:minLength 1 ] .`);
+  assert.ok(
+    text.includes(
+      "/** <http://example.org/p>. Not expressed in this type: sh:class, sh:minLength */",
+    ),
+    text,
+  );
+});
+
 test("a Turtle syntax error becomes a diagnostic at the offending token", () => {
   const source = `@prefix sh: <http://www.w3.org/ns/shacl#> .\n<http://example.org/S> a sh:NodeShape ;\n  sh:property [ sh:path nope:thing ] .\n`;
   const { text, diagnostics } = transformShapes(source);

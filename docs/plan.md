@@ -7,10 +7,6 @@ of what is and is not supported.
 
 These come before anything new. One commit each, with tests.
 
-- **Ignored constraints.** Only one kind of constraint decides a property's
-  type. With both `sh:node` and `sh:class`, `sh:class` is ignored without a
-  word. List what was ignored in the doc comment, as unsupported constraints
-  already are. `sh:nodeKind` is not listed once it is checked.
 - **Lexical forms.** The README says these are checked, but `"1.5"` and
   `"0x10"` are accepted as `xsd:integer` and `"March 7"` as `xsd:dateTime`,
   while `"INF"`, a valid `xsd:double`, is rejected. Check a literal against

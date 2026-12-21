@@ -156,6 +156,29 @@ test("what the type cannot express is recorded, not dropped silently", () => {
   ]);
 });
 
+test("a constraint that did not decide the value type is recorded", () => {
+  const { shapes } = model(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:a ; sh:node ex:S ; sh:class ex:C ] ;
+      sh:property [ sh:path ex:b ; sh:datatype xsd:string ; sh:in ( "x" ) ; sh:or ( ex:S ) ; sh:xone ( ex:S ) ] ;
+      sh:property [ sh:path ex:c ; sh:node ex:S ; sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ] ] ;
+      sh:property [ sh:path ex:d ; sh:node ex:S ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:path ex:e ; sh:class ex:C ] .`);
+  const untyped = shapes["S" as ShapeName]?.properties.map((each) => [
+    each.value.kind,
+    each.untyped,
+  ]);
+  assert.deepEqual(untyped, [
+    ["shape", ["sh:class"]],
+    ["shape", ["sh:datatype", "sh:in", "sh:xone"]],
+    ["list", ["sh:node"]],
+    ["iriOnly", []],
+    ["iri", []],
+  ]);
+});
+
 test("a nested property with the list-member path makes the value a list", () => {
   const XSD = "http://www.w3.org/2001/XMLSchema#";
   assert.deepEqual(property("steps").value, {

@@ -112,8 +112,11 @@ the shape. JSON holds nested shapes in full. A node that is already being
 written further up has only `$shape` and `$node`, so data with a cycle ends
 there.
 
-Other `sh:` constraints on a property are listed in its doc comment, so they
-show on hover.
+One constraint decides a property's type: the first that is present of a
+nested list-member property, `sh:node`, `sh:or`, `sh:xone`, `sh:in`,
+`sh:datatype` and `sh:class`. With both `sh:node` and `sh:class`, `sh:class` is
+not checked. Constraints passed over like this, and `sh:` constraints that are
+not supported, are named in the property's doc comment, so they show on hover.
 
 ### Names and paths
 

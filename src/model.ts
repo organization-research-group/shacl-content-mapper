@@ -54,20 +54,8 @@ const REPRESENTATIONS: Record<string, Representation> = {
 };
 const representation = (datatype: string): Representation => REPRESENTATIONS[datatype] ?? "term";
 
-/** Property-shape predicates the type accounts for. */
-const TYPED = [
-  "path",
-  "name",
-  "datatype",
-  "nodeKind",
-  "node",
-  "class",
-  "or",
-  "xone",
-  "in",
-  "minCount",
-  "maxCount",
-];
+/** Property-shape predicates every type accounts for, beside the one constraint that decides the value type. */
+const TYPED = ["path", "name", "nodeKind", "minCount", "maxCount"];
 /** Predicates that constrain nothing. */
 const INERT = [
   "description",
@@ -204,7 +192,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
     const taken = new Set(["$shape", "$node", "toJSON"]);
     const properties = named.map(({ propertyShape, path, name, source }): Property => {
-      const value = valueType(propertyShape);
+      const decidedBy = deciding(propertyShape)?.predicate;
       return {
         name: unique(name, taken),
         path,
@@ -212,12 +200,13 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
           Number(object(propertyShape, SH + "minCount")?.value ?? 0),
           Number(object(propertyShape, SH + "maxCount")?.value ?? Infinity),
         ),
-        value,
+        value: valueType(propertyShape),
         untyped: [...new Set(store.getPredicates(propertyShape, null, null).map((p) => p.value))]
           .filter((predicate) => predicate.startsWith(SH) && !UNREPORTED.has(predicate))
-          // A nested property shape is accounted for when it describes list members.
-          .filter((predicate) => !(value.kind === "list" && predicate === SH + "property"))
-          .map((predicate) => `sh:${predicate.slice(SH.length)}`)
+          .map((predicate) => predicate.slice(SH.length))
+          // Of the constraints that could decide the value type, only the one that did is accounted for.
+          .filter((local) => local !== decidedBy)
+          .map((local) => `sh:${local}`)
           .sort(),
         source,
       };

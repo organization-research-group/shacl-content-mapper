@@ -52,9 +52,10 @@ export function parseTurtle(content: string): ParseResult {
     ...Array.from(content.matchAll(/\r\n|\r|\n/g), (eol) => eol.index + eol[0].length),
   ];
   const lineStart = (line: number) => lineStarts[line - 1] ?? content.length;
+  // A long string can end on another line than it starts on.
   const rangeOf = (token: Token): Range => ({
     start: lineStart(token.line) + token.start,
-    end: lineStart(token.line) + token.end,
+    end: lineStart(token.endLine ?? token.line) + token.end,
   });
 
   const nodeRanges = new Map<string, Range>();

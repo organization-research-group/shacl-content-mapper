@@ -67,6 +67,33 @@ test("an object that no token stands for has no location, and not that of the to
   assert.equal(at(second, `${RDF}rest`, nil), undefined);
 });
 
+test("a literal written over several lines is located from its first quote to its last", () => {
+  for (const eol of ["\n", "\r\n", "\r"]) {
+    const long = `"""one${eol}two${eol}${eol}  three"""`;
+    const text = `@prefix ex: <${EX}> .${eol}ex:s ex:p ${long} ;${eol}  ex:q ${long}@en , 'x' .${eol}`;
+    const turtle = parse(text);
+    const s = namedNode(`${EX}s`);
+    const at = (predicate: string) =>
+      turtle.store.getObjects(s, namedNode(EX + predicate), null).map((object) => {
+        const range = turtle.objectRange(s, EX + predicate, object);
+        assert.ok(range, predicate);
+        assert.ok(range.end > range.start, `${predicate}: ${range.start} to ${range.end}`);
+        return text.slice(range.start, range.end);
+      });
+    assert.deepEqual(at("p"), [long], JSON.stringify(eol));
+    // What follows it on its last line is still where it is.
+    assert.deepEqual(at("q"), [long, "'x'"], JSON.stringify(eol));
+  }
+});
+
+test("a grammar error at a literal written over several lines is located at all of it", () => {
+  const long = `"""c\nd"""`;
+  const text = `<${EX}s> <${EX}p> """a\nb""" ${long} .\n`;
+  const result = parseTurtle(text);
+  assert.ok(!result.ok);
+  assert.equal(text.slice(result.error.range.start, result.error.range.end), long);
+});
+
 test("a grammar error is located at its token, a lexer error at its line", () => {
   const located = (text: string) => {
     const result = parseTurtle(text);

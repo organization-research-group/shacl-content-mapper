@@ -11,6 +11,8 @@ declare module "n3" {
     /** Zero-based UTF-16 columns within the line; `end` is exclusive. */
     start: number;
     end: number;
+    /** Only on a token that ends on a later line, which `end` is then a column of. */
+    endLine?: number;
   }
 
   interface TokenHooks {

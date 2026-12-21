@@ -282,6 +282,41 @@ test("a count that is not one becomes a diagnostic at its value", () => {
   assert.equal(source.slice(atShape!.start, atShape!.start + atShape!.length), "[");
 });
 
+test("a literal written over several lines gives spans and diagnostics of its whole length", () => {
+  const slice = (source: string, start: number, length: number, encoding: "utf-8" | "utf-16") =>
+    encoding === "utf-16"
+      ? source.slice(start, start + length)
+      : Buffer.from(source, "utf8")
+          .subarray(start, start + length)
+          .toString("utf8");
+  // A negative length is not a response that tsc accepts.
+  const long = `"""é one\ntwo\n  three ☕"""`;
+  for (const encoding of ["utf-16", "utf-8"] as const) {
+    const count = `${PREFIXES}ex:S a sh:NodeShape ;\n  sh:property [ sh:path ex:p ; sh:maxCount ${long} ] .\n`;
+    const [refused] = transformShapes(count, encoding).diagnostics ?? [];
+    assert.ok(refused);
+    assert.equal(slice(count, refused.start, refused.length, encoding), long);
+    assert.equal(refused.messageText, `sh:maxCount ${long} is not a non-negative integer (line 7)`);
+
+    const syntax = `${PREFIXES}ex:S a sh:NodeShape ; sh:name """a\nb""" ${long} .\n`;
+    const [unparsed] = transformShapes(syntax, encoding).diagnostics ?? [];
+    assert.ok(unparsed);
+    assert.equal(slice(syntax, unparsed.start, unparsed.length, encoding), long);
+
+    // The name of a property is mapped to where it is written, which here is a long string.
+    const name = `"""na\nme"""`;
+    const named = `${PREFIXES}ex:S a sh:NodeShape ;\n  sh:property [ sh:path ( ex:a ex:b ) ; sh:name ${name} ] .\n`;
+    const { text, mappings } = transformShapes(named, encoding);
+    assert.ok(mappings);
+    for (const [vStart, vLength, oStart, oLength] of mappings) {
+      assert.ok(vLength > 0 && oLength > 0, `${encoding}: ${[vStart, vLength, oStart, oLength]}`);
+    }
+    const spans = mappings.map(([, , oStart, oLength]) => slice(named, oStart, oLength, encoding));
+    assert.ok(spans.includes(name), `${encoding}: ${JSON.stringify(spans)}`);
+    assert.match(text, /readonly naMe: /);
+  }
+});
+
 test("offsets are converted when the host asks for UTF-8", () => {
   const source = `@prefix sh: <http://www.w3.org/ns/shacl#> .\n# café ☕ 🧪\n<http://example.org/S> a sh:NodeShape ;\n  sh:property [ sh:path <http://example.org/p> ] .\n`;
   const utf16 = transformShapes(source, "utf-16").mappings!;

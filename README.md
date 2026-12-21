@@ -9,10 +9,10 @@ runtime built from the same model. Nothing is generated on disk.
 > generated TypeScript representation, following SHACL semantics wherever
 > possible. Mapping success makes no claim about SHACL conformance.
 
-`from()` and `all()` map a node in full, with every node it leads to, and
-throw `ShapeError` if one does not fit. The [plan](docs/plan.md) adds
-`safeFrom()` and `safeAll()` for callers who want mapping errors returned
-as data.
+A node is mapped in full, with every node it leads to, before it is
+returned. `from()` and `all()` throw a `ShapeError` if one does not fit;
+`safeFrom()` and `safeAll()` return it. [docs/plan.md](docs/plan.md) has
+what comes next.
 
 <!-- prettier-ignore -->
 ```ts
@@ -125,10 +125,37 @@ A literal must have the lexical form of its datatype: `"1.5"` is not an
 `xsd:integer`, and `"INF"` is an `xsd:double`, read as `Infinity`. An
 `xsd:dateTime` without a timezone is read as UTC.
 
-A named node shape becomes an interface and a value of the same name, with
-`from(dataset, node)` and `all(dataset)`. A blank-node shape is written
-inline. Every object has `$node` (the RDF/JS term) and `$shape` (the shape's
-name, or `null`), which narrows unions.
+A named node shape becomes an interface and a value of the same name. A
+blank-node shape is written inline. Every object has `$node` (the RDF/JS
+term) and `$shape` (the shape's name, or `null`), which narrows unions.
+
+The value has four methods. All are synchronous and make the same objects.
+
+| Method                              | Maps                              | A node that does not fit                                      |
+| ----------------------------------- | --------------------------------- | ------------------------------------------------------------- |
+| `BookShape.from(dataset, node)`     | the node given, whatever its type | throws `ShapeError`                                           |
+| `BookShape.all(dataset)`            | each node of a target class, once | throws the `ShapeError` of the first                          |
+| `BookShape.safeFrom(dataset, node)` | as `from`                         | `{ success: false, errors }`, else `{ success: true, value }` |
+| `BookShape.safeAll(dataset)`        | as `all`                          | `{ values, errors }`, with one error for each target left out |
+
+Use `all` in a build that must stop at a bad record, and `safeAll` to go on
+with the rest:
+
+```ts
+const { values: books, errors } = BookShape.safeAll(store);
+for (const error of errors) console.warn(error.message);
+for (const book of books) renderBook(book);
+```
+
+A node fits only if every node it leads to fits, so a publisher without a
+name fails each book it published. A `ShapeError` has the `root` that was
+asked for, the `node` and `shape` with the value that does not fit, the
+`path` from the root to it (property names, and positions in RDF lists) and
+the `reason`:
+
+```
+PublisherShape.name of <…publisher:Example>: expected at most 1 value(s), found 2 (publisher.name of <…reading:Doe2020>)
+```
 
 A reference to a named shape that the file says nothing about, in `sh:node`,
 `sh:or` or `sh:xone`, is a type error at the reference:

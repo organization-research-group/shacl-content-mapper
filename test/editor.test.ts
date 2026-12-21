@@ -132,7 +132,7 @@ test("go-to-definition and hover resolve into the shapes file", async (t) => {
 
   // A shape name goes to the shape's own subject.
   assert.equal(
-    await definitionOf("RecordShape.all(store)", "RecordShape"),
+    await definitionOf("RecordShape.safeAll(store)", "RecordShape"),
     "music.shapes.ttl: :RecordShape -> :RecordShape",
   );
   // A property goes to the object of sh:path in its property shape, wherever

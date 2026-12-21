@@ -131,6 +131,84 @@ test("a ShapeError says which node was asked for, and where the value that does 
   });
 });
 
+test("safeFrom and safeAll return a node that does not fit as an error", () => {
+  const good = Array.from(
+    { length: 99 },
+    (_, i) => `ex:w${i} a ex:Widget ; ex:label "W${i}" ; ex:status "final" .`,
+  ).join("\n");
+  const store = data(`${good} ex:bad a ex:Widget ; ex:label "Bad" .`);
+
+  const fits = WidgetShape.safeFrom(store, `${EX}w7`);
+  assert.ok(fits.success);
+  assert.equal((fits.value as any).label, "W7");
+  const not = WidgetShape.safeFrom(store, `${EX}bad`);
+  assert.ok(!not.success);
+  assert.equal(not.errors.length, 1);
+  assert.ok(not.errors[0] instanceof ShapeError);
+  assert.deepEqual(not.errors[0].path, ["status"]);
+
+  assert.throws(() => WidgetShape.all(store), /WidgetShape\.status of <.*bad>/);
+  const { values, errors } = WidgetShape.safeAll(store);
+  assert.equal(values.length, 99);
+  assert.deepEqual(
+    errors.map((error) => error.root.value),
+    [`${EX}bad`],
+  );
+  assert.deepEqual(WidgetShape.safeAll(data("")), { values: [], errors: [] });
+});
+
+test("safeAll gives each target that leads to a node that does not fit its own error", () => {
+  // Two widgets by a maker without a name, and a third by another.
+  const store = data(`
+    ex:a a ex:Widget ; ex:label "A" ; ex:status "final" ; ex:maker ex:anon .
+    ex:b a ex:Widget ; ex:label "B" ; ex:status "final" ; ex:part ex:a .
+    ex:c a ex:Widget ; ex:label "C" ; ex:status "final" ; ex:maker ex:ada .
+    ex:anon a ex:Maker . ex:ada a ex:Maker ; ex:name "Ada" .`);
+  const { values, errors } = WidgetShape.safeAll(store);
+  assert.deepEqual(
+    values.map((each: any) => each.label),
+    ["C"],
+  );
+  assert.deepEqual(
+    errors.map(({ root, node, path }) => [root.value, node.value, path]),
+    [
+      [`${EX}a`, `${EX}anon`, ["maker", "fullName"]],
+      [`${EX}b`, `${EX}anon`, ["part", "maker", "fullName"]],
+    ],
+  );
+});
+
+test("an object that was left unfinished when its root failed is not used again", () => {
+  // Mapping ex:a maps its part ex:p, which points back at ex:a, before ex:a fails at its origin.
+  const store = data(`
+    ex:a a ex:Widget ; ex:label "A" ; ex:status "final" ; ex:part ex:p ; ex:origin [] .
+    ex:p a ex:Widget ; ex:label "P" ; ex:status "final" .
+    ex:c a ex:Widget ; ex:label "C" ; ex:status "final" .`);
+  const { values, errors } = WidgetShape.safeAll(store);
+  assert.deepEqual(
+    values.map((each: any) => each.label),
+    ["C"],
+  );
+  assert.deepEqual(
+    errors.map(({ root, path }) => [root.value, path]),
+    [
+      [`${EX}a`, ["origin", "country"]],
+      [`${EX}p`, ["partOf", "origin", "country"]],
+    ],
+  );
+});
+
+test("an exception that is not about the data is not caught", () => {
+  const broken = {
+    ...data(""),
+    match: () => {
+      throw new TypeError("no index");
+    },
+  } as unknown as Store;
+  assert.throws(() => WidgetShape.safeFrom(broken, `${EX}w`), TypeError);
+  assert.throws(() => WidgetShape.safeAll(broken), TypeError);
+});
+
 test("from maps the node it is given, and all maps each target once", () => {
   const parsedTargets = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .

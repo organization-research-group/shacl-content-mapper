@@ -65,3 +65,31 @@ export const titel = (book: BookShape) => book.titel;
     "x.shapes.ttl(6,63): error TS2304: Cannot find name 'JournalShap_is_not_described_in_this_file'.",
   ]);
 });
+
+test("the result of safeFrom has a value only once success is checked", (t) => {
+  const errors = check(t, {
+    "x.shapes.ttl": `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://example.org/> .
+
+ex:BookShape a sh:NodeShape ;
+    sh:property [ sh:path ex:title ; sh:datatype <http://www.w3.org/2001/XMLSchema#string> ; sh:minCount 1 ; sh:maxCount 1 ] .
+`,
+    "main.ts": `import type { DatasetCore } from "@rdfjs/types";
+import { BookShape } from "./x.shapes.ttl";
+declare const store: DatasetCore;
+
+const result = BookShape.safeFrom(store, "http://example.org/book");
+result.value;
+export const title: string = result.success ? result.value.title : result.errors[0].message;
+
+const { values, errors } = BookShape.safeAll(store);
+export const titles: string[] = values.map((book) => book.title);
+export const roots: string[] = errors.map((error) => error.root.value);
+export const strict: string[] = BookShape.all(store).map((book) => BookShape.from(store, book.$node).title);
+`,
+  });
+  assert.deepEqual(
+    errors.filter((line) => line.includes("error TS")),
+    ["main.ts(6,8): error TS2339: Property 'value' does not exist on type 'Result<BookShape>'."],
+  );
+});

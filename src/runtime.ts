@@ -39,8 +39,22 @@ export interface Shape<T> {
   readonly targetClasses: readonly IRI[];
   /** Maps a node, whatever its type. Throws a `ShapeError` if it, or a node it leads to, does not fit. */
   from(dataset: DatasetCore, node: Term | IRI): T;
-  /** Maps every node whose `rdf:type` is one of the target classes. Throws a `ShapeError` if one does not fit. */
+  /** Maps every node whose `rdf:type` is one of the target classes. Throws the `ShapeError` of the first that does not fit. */
   all(dataset: DatasetCore): T[];
+  /** As `from`, with a node that does not fit returned as an error. */
+  safeFrom(dataset: DatasetCore, node: Term | IRI): Result<T>;
+  /** As `all`, with the targets that fit beside an error for each of the others. */
+  safeAll(dataset: DatasetCore): MappingResult<T>;
+}
+
+export type Result<T> =
+  | { readonly success: true; readonly value: T }
+  | { readonly success: false; readonly errors: readonly [ShapeError, ...ShapeError[]] };
+
+export interface MappingResult<T> {
+  readonly values: readonly T[];
+  /** One for each target that could not be mapped. */
+  readonly errors: readonly ShapeError[];
 }
 
 /** A step from an object to one of its values: a property name, or a position in an RDF list. */
@@ -127,18 +141,30 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
         name: shape.name,
         iri: shape.iri,
         targetClasses: shape.targetClasses,
-        from: (dataset, node) =>
-          new Mapping(model, dataset).root(
-            shape,
-            typeof node === "string" ? namedNode(node) : node,
-          ),
+        from: (dataset, node) => orThrow(new Mapping(model, dataset).root(shape, asTerm(node))),
         all(dataset) {
           const mapping = new Mapping(model, dataset);
-          return targets(shape, dataset).map((node) => mapping.root(shape, node));
+          return targets(shape, dataset).map((node) => orThrow(mapping.root(shape, node)));
+        },
+        safeFrom: (dataset, node) => new Mapping(model, dataset).root(shape, asTerm(node)),
+        safeAll(dataset) {
+          const mapping = new Mapping(model, dataset);
+          const results = targets(shape, dataset).map((node) => mapping.root(shape, node));
+          return {
+            values: results.flatMap((result) => (result.success ? [result.value] : [])),
+            errors: results.flatMap((result) => (result.success ? [] : result.errors)),
+          };
         },
       },
     ]),
   );
+}
+
+const asTerm = (node: Term | IRI) => (typeof node === "string" ? namedNode(node) : node);
+
+function orThrow<T>(result: Result<T>): T {
+  if (result.success) return result.value;
+  throw result.errors[0];
 }
 
 /** The nodes whose `rdf:type` is one of the shape's target classes, once each. */
@@ -149,15 +175,40 @@ function targets(shape: ShapeModel, dataset: DatasetCore): Term[] {
   return distinct(instances.map((quad) => quad.subject));
 }
 
+/** Values by the shape and node they belong to. */
+class Pairs<Value> {
+  private readonly byShape = new Map<ShapeModel, Map<string, Value>>();
+
+  get(shape: ShapeModel, node: Term): Value | undefined {
+    return this.byShape.get(shape)?.get(termKey(node));
+  }
+
+  set(shape: ShapeModel, node: Term, value: Value): void {
+    const ofShape = this.byShape.get(shape) ?? new Map<string, Value>();
+    this.byShape.set(shape, ofShape.set(termKey(node), value));
+  }
+
+  addAll(others: Pairs<Value>): void {
+    for (const [shape, theirs] of others.byShape) {
+      const ofShape = this.byShape.get(shape) ?? new Map<string, Value>();
+      for (const [node, value] of theirs) ofShape.set(node, value);
+      this.byShape.set(shape, ofShape);
+    }
+  }
+}
+
 /**
- * One call to `from` or `all`. It maps a node once for each shape that
+ * One call to a method of a shape. It maps a node once for each shape that
  * describes it, so nodes that share a value share the object, and a cycle in
  * the data is a cycle of objects.
  */
 class Mapping {
   private readonly model: Model;
   private readonly dataset: DatasetCore;
-  private readonly objects = new Map<ShapeModel, Map<string, Mapped>>();
+  /** The objects of the roots that were mapped. */
+  private readonly finished = new Pairs<Mapped>();
+  /** The objects of the root being mapped. Some may lack properties, so they are dropped if it fails. */
+  private unfinished = new Pairs<Mapped>();
   /** From the root to the value being read. */
   private readonly path: PathSegment[] = [];
 
@@ -167,20 +218,23 @@ class Mapping {
   }
 
   /** Maps a node that was asked for. */
-  root(shape: NamedShape, node: Term): Mapped {
+  root(shape: NamedShape, node: Term): Result<Mapped> {
     this.path.length = 0;
+    this.unfinished = new Pairs();
     try {
-      return this.object(shape, shape.name, node);
+      const value = this.object(shape, shape.name, node);
+      this.finished.addAll(this.unfinished);
+      return { success: true, value };
     } catch (thrown) {
-      throw thrown instanceof Failure ? new ShapeError(node, thrown.cause) : thrown;
+      if (thrown instanceof Failure)
+        return { success: false, errors: [new ShapeError(node, thrown.cause)] };
+      throw thrown;
     }
   }
 
   /** The object `shape` makes of `node`, with every property read. */
   private object(shape: ShapeModel, name: string | null, node: Term): Mapped {
-    const ofShape = this.objects.get(shape) ?? new Map<string, Mapped>();
-    this.objects.set(shape, ofShape);
-    const existing = ofShape.get(termKey(node));
+    const existing = this.finished.get(shape, node) ?? this.unfinished.get(shape, node);
     if (existing) return existing;
 
     const made: Mapped = { $shape: name, $node: node };
@@ -188,7 +242,7 @@ class Mapping {
     Object.defineProperty(made, "toJSON", { value: () => plain(made, []) });
     mapped.add(made);
     // Registered before its properties are read, so that a cycle ends here.
-    ofShape.set(termKey(node), made);
+    this.unfinished.set(shape, node, made);
     const fail: Fail = (reason) => {
       throw new Failure({ node, shape: name, path: [...this.path], reason });
     };

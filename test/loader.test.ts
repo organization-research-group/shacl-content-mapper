@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { Parser, Store } from "n3";
 import { shapesModuleSource } from "../src/transform.ts";
 
 const shapes = readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8");
@@ -26,4 +27,26 @@ test("the module evaluates to working shape objects", async () => {
     `data:text/javascript,${encodeURIComponent(shapesModuleSource(shapes, runtime))}`
   );
   assert.deepEqual(module.MakerShape.targetClasses, ["http://example.org/Maker"]);
+
+  const store = new Store(
+    new Parser().parse(`@prefix ex: <http://example.org/> .
+      ex:ada a ex:Maker ; ex:name "Ada" . ex:anon a ex:Maker .`),
+  );
+  const { MakerShape } = module;
+  assert.equal(MakerShape.from(store, "http://example.org/ada").fullName, "Ada");
+  assert.throws(
+    () => MakerShape.all(store),
+    /MakerShape\.fullName of <http:\/\/example\.org\/anon>/,
+  );
+  assert.equal(MakerShape.safeFrom(store, "http://example.org/ada").value.fullName, "Ada");
+  assert.equal(MakerShape.safeFrom(store, "http://example.org/anon").success, false);
+  const { values, errors } = MakerShape.safeAll(store);
+  assert.deepEqual(
+    values.map((maker: { fullName: string }) => maker.fullName),
+    ["Ada"],
+  );
+  assert.deepEqual(
+    errors.map((error: Error) => error.name),
+    ["ShapeError"],
+  );
 });

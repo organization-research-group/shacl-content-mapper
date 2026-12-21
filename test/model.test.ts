@@ -489,6 +489,33 @@ test("a blank-node shape that refers to itself falls back to a term", () => {
   assert.deepEqual(p.value.shape.properties[0]?.untyped, ["a constraint that refers to itself"]);
 });
 
+test("a property shape that two shapes share leads back to a named shape in whichever is declared first", () => {
+  const friend = "ex:Friend sh:path ex:friend ; sh:node ex:B .";
+  const a = "ex:A a sh:NodeShape ; sh:property ex:Friend .";
+  const b = "ex:B a sh:NodeShape ; sh:property ex:Friend .";
+  // A named constraint that contains itself, reached from two shapes, is still found out.
+  const loop = `ex:Loop sh:or ( ex:Loop ex:B ) .
+    ex:C a sh:NodeShape ; sh:property [ sh:path ex:c ; sh:node ex:D ; sh:or ( ex:Loop ) ] .
+    ex:D a sh:NodeShape ; sh:property [ sh:path ex:d ; sh:or ( ex:Loop ) ] .`;
+  for (const declared of [`${a} ${b}`, `${b} ${a}`]) {
+    const { shapes } = model(`
+      @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+      ${declared} ${friend} ${loop}`);
+    const value = (shape: string) =>
+      shapes[shape as ShapeName]?.properties.map((each) => each.value);
+    assert.deepEqual(value("A"), [{ kind: "shape", name: "B" }], declared);
+    assert.deepEqual(value("B"), [{ kind: "shape", name: "B" }], declared);
+    const d = shapes["D" as ShapeName]?.properties[0];
+    assert.deepEqual(
+      [d?.value, d?.untyped],
+      [
+        { kind: "union", members: [{ kind: "term" }, { kind: "shape", name: "B" }] },
+        ["a constraint that refers to itself"],
+      ],
+    );
+  }
+});
+
 test("a constraint that contains itself ends in a term, and one used twice is worked out twice", () => {
   const { shapes } = model(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .

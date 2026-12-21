@@ -85,8 +85,11 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
 
   const named = new Map<string, NamedShape>(); // by IRI
   const exportNames = new Set<string>();
-  /** The blank-node shapes and constraints being worked out, each of which contains the next. */
-  const expanding = new Set<string>();
+  /**
+   * The blank-node shapes and constraints being worked out within one named
+   * shape, each of which contains the next.
+   */
+  let expanding = new Set<string>();
   /** Works out what `node` says, unless that is already being done further up: then it has no finite type. */
   function expand(node: Term, work: () => Described): Described {
     const key = `${node.termType} ${node.value}`;
@@ -96,6 +99,20 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       return work();
     } finally {
       expanding.delete(key);
+    }
+  }
+  /**
+   * The body of a named shape, worked out apart from whatever led to it. A
+   * way back to the shape ends in a reference to its name, which is a finite
+   * type, so nothing further up can make a constraint in it contain itself.
+   */
+  function apart(node: Term): Shape {
+    const outer = expanding;
+    expanding = new Set();
+    try {
+      return shapeBody(node);
+    } finally {
+      expanding = outer;
     }
   }
 
@@ -138,7 +155,7 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
       };
       // Registered before its properties are built, so recursive shapes resolve.
       named.set(node.value, shape);
-      Object.assign(shape, shapeBody(node));
+      Object.assign(shape, apart(node));
       // A shape that is itself a class targets that class.
       if (has(node, RDF + "type", RDFS + "Class")) shape.targetClasses.push(node.value);
       return exactly({ kind: "shape", name: shape.name });

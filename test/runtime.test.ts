@@ -516,6 +516,28 @@ test("JSON of books and their authors does not grow with the ways from one to an
   assert.ok(text.length < 4_000, `${text.length} characters`);
 });
 
+test("a property shape that two shapes share checks its values in whichever is declared first", () => {
+  const a = "ex:A a sh:NodeShape ; sh:property ex:Friend .";
+  const b = "ex:B a sh:NodeShape ; sh:property ex:Friend .";
+  for (const declared of [`${a} ${b}`, `${b} ${a}`]) {
+    const friends = parseTurtle(`
+      @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+      ${declared} ex:Friend sh:path ex:friend ; sh:node ex:B .`);
+    assert.ok(friends.ok);
+    const { A } = instantiate(buildModel(friends.turtle));
+    assert.ok(A);
+    const [friend] = (A.from(data(`ex:a ex:friend ex:b . ex:b ex:friend ex:b .`), `${EX}a`) as any)
+      .friend;
+    assert.equal(friend.friend[0], friend);
+    // The friend of a friend is a B as well, so it cannot be a literal.
+    assert.throws(
+      () => A.from(data(`ex:a ex:friend ex:b . ex:b ex:friend "nobody" .`), `${EX}a`),
+      /B\.friend of <.*b>: "nobody"\S* is not a node for B \(friend\.friend of <.*a>\)$/,
+      declared,
+    );
+  }
+});
+
 test("a value described by nested properties is an object with those properties", () => {
   const orders = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .

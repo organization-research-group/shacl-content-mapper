@@ -85,7 +85,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 ### Other (§4.8)
 
 - [x] `sh:in` with literals and IRIs maps to an enumeration
-- [ ] Non-finite numeric members of `sh:in` can produce invalid TypeScript
+- [x] A numeric member of `sh:in` is a literal type when finite, and `number` for `INF`, `NaN` and overflow
 
 Property doc comments list constraints omitted from the type, including
 extra values of a deciding constraint. Some unsupported node kinds and

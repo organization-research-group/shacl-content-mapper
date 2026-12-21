@@ -93,3 +93,26 @@ export const strict: string[] = BookShape.all(store).map((book) => BookShape.fro
     ["main.ts(6,8): error TS2339: Property 'value' does not exist on type 'Result<BookShape>'."],
   );
 });
+
+test("numbers in sh:in that have no literal type still compile", (t) => {
+  const errors = check(t, {
+    "x.shapes.ttl": `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://example.org/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex:GaugeShape a sh:NodeShape ;
+    sh:property [ sh:path ex:limit ; sh:maxCount 1 ;
+        sh:in ( "INF"^^xsd:double "-INF"^^xsd:double "NaN"^^xsd:double "1e999"^^xsd:double 0 ) ] .
+`,
+    "main.ts": `import type { GaugeShape } from "./x.shapes.ttl";
+export const limit = (gauge: GaugeShape): number | undefined => gauge.limit;
+export const zero = (gauge: GaugeShape): 0 | undefined => gauge.limit;
+`,
+  });
+  assert.deepEqual(
+    errors.filter((line) => line.includes("error TS")),
+    [
+      "main.ts(3,59): error TS2322: Type 'number | undefined' is not assignable to type '0 | undefined'.",
+    ],
+  );
+});

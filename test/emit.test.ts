@@ -35,6 +35,19 @@ test("types follow the SHACL constraints", () => {
   for (const line of expected) assert.ok(text.includes(line), `missing: ${line}\n\n${text}`);
 });
 
+test("a number in sh:in is a literal type only when it is finite", () => {
+  const { text } =
+    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:finite ; sh:in ( 1 -2.5 "1e3"^^xsd:double "+07"^^xsd:integer ) ] ;
+      sh:property [ sh:path ex:limit ; sh:in ( "INF"^^xsd:double "-INF"^^xsd:double "NaN"^^xsd:double "1e999"^^xsd:double 0 ) ] ;
+      sh:property [ sh:path ex:wrong ; sh:in ( "seven"^^xsd:integer ) ] .`);
+  assert.ok(text.includes("readonly finite: readonly (1 | -2.5 | 1000 | 7)[];"), text);
+  assert.ok(text.includes("readonly limit: readonly (number | 0)[];"), text);
+  assert.ok(text.includes("readonly wrong: readonly (number)[];"), text);
+});
+
 test("shapes are exported in source order", () => {
   const { text } = transformShapes(fixture("org.shapes.ttl"));
   const names = [...text.matchAll(/^export interface (\w+)/gm)].map((match) => match[1]);

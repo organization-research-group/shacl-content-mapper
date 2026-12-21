@@ -511,6 +511,24 @@ test("a literal must have the lexical form of its datatype", () => {
   rejects("dateTimeStamp", /is not a valid date/, ["2020-03-07T12:30:00"]);
 });
 
+test("a number in sh:in is matched as the term it is written as, and returned as its value", () => {
+  const gauge = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:Gauge a sh:NodeShape ;
+      sh:property [ sh:path ex:limit ; sh:in ( "INF"^^xsd:double "-INF"^^xsd:double "NaN"^^xsd:double "1e999"^^xsd:double 0 ) ] .`);
+  assert.ok(gauge.ok);
+  const { Gauge } = instantiate(buildModel(gauge.turtle));
+  assert.ok(Gauge);
+  const limits = (values: string) =>
+    (Gauge.from(data(`ex:g ex:limit ${values} .`), `${EX}g`) as any).limit;
+  assert.deepEqual(
+    limits(`"INF"^^xsd:double, "-INF"^^xsd:double, "NaN"^^xsd:double, "1e999"^^xsd:double, 0`),
+    [...[Infinity, -Infinity, NaN, Infinity, 0]],
+  );
+  // The same number written another way is another term.
+  assert.throws(() => limits(`"0"^^xsd:double`), /is not one of/);
+});
+
 test("union members that are shapes are told apart by target class", () => {
   const unionParsed = parseTurtle(`
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .

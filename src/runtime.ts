@@ -9,7 +9,7 @@
 // types cannot express (sh:pattern, ranges, SPARQL) are not checked.
 
 import type { DatasetCore, Literal, NamedNode, Term } from "@rdfjs/types";
-import { shapeNamed } from "./ir.ts";
+import { numberOf, shapeNamed } from "./ir.ts";
 import type {
   EnumValue,
   Model,
@@ -559,9 +559,7 @@ function literalValue(term: Literal, as: Representation, fail: Fail): unknown {
     case "integer":
     case "decimal":
     case "double":
-      if (!NUMBER[as].test(term.value)) return invalid("number");
-      // XSD writes the infinities as INF.
-      return Number(term.value.replace("INF", "Infinity"));
+      return numberOf(term.value, as) ?? invalid("number");
     case "boolean":
       if (term.value === "true" || term.value === "1") return true;
       if (term.value === "false" || term.value === "0") return false;
@@ -577,13 +575,6 @@ function literalValue(term: Literal, as: Representation, fail: Fail): unknown {
       return term;
   }
 }
-
-/** The lexical forms of the XSD numeric types. */
-const NUMBER = {
-  integer: /^[+-]?\d+$/,
-  decimal: /^[+-]?(\d+(\.\d*)?|\.\d+)$/,
-  double: /^([+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|[+-]?INF|NaN)$/,
-};
 
 /**
  * The lexical form of `xsd:dateTime`, except for what depends on another

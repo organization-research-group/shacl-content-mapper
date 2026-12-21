@@ -28,6 +28,23 @@ export type Representation =
   | "langString"
   | "term";
 
+/** The lexical forms of the XSD numeric types. */
+const NUMBER = {
+  integer: /^[+-]?\d+$/,
+  decimal: /^[+-]?(\d+(\.\d*)?|\.\d+)$/,
+  double: /^([+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|[+-]?INF|NaN)$/,
+};
+
+/**
+ * The number a numeric literal stands for, if its lexical form is valid. The
+ * emitter and the runtime both use it, so that a literal type is the value
+ * that is returned.
+ */
+export function numberOf(lexical: string, as: keyof typeof NUMBER): number | undefined {
+  // XSD writes the infinities as INF.
+  return NUMBER[as].test(lexical) ? Number(lexical.replace("INF", "Infinity")) : undefined;
+}
+
 export type EnumValue =
   | { kind: "iri"; value: string }
   | { kind: "literal"; value: string; datatype: string; language: string; as: Representation };

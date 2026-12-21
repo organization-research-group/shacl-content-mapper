@@ -4,6 +4,7 @@
 // has a counterpart there, and both are exhaustive over the same union, so
 // adding a case to the model breaks the build until both handle it.
 
+import { numberOf } from "./ir.ts";
 import type {
   EnumValue,
   Model,
@@ -179,7 +180,7 @@ function typeOf(value: ValueType, indent: string): Fragment {
     case "list":
       return arrayOf(value.member, typeOf(value.member, indent));
     case "enum":
-      return out.add(value.values.map(enumType).join(" | ") || "never");
+      return out.add([...new Set(value.values.map(enumType))].join(" | ") || "never");
     case "union":
       value.members.forEach((member, i) => out.add(i > 0 ? " | " : "").add(typeOf(member, indent)));
       return value.members.length > 0 ? out : out.add("never");
@@ -203,8 +204,11 @@ function enumType(value: EnumValue): string {
   switch (value.as) {
     case "integer":
     case "decimal":
-    case "double":
-      return String(Number(value.value));
+    case "double": {
+      // The infinities and NaN have no literal type.
+      const number = numberOf(value.value, value.as);
+      return number !== undefined && Number.isFinite(number) ? String(number) : "number";
+    }
     case "boolean":
       return String(value.value === "true" || value.value === "1");
     case "string":

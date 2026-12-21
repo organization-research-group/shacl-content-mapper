@@ -157,18 +157,32 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
   /**
    * A count that a property shape states. It has to be a non-negative
    * integer, and one that is not is refused here: read as a number it would
-   * be `NaN`, which bounds nothing and is `null` in the embedded model.
+   * be `NaN`, which bounds nothing and is `null` in the embedded model. So is
+   * a count with two values, since which of them bounds the property would
+   * depend on the order they come out of the store.
    */
   function count(node: Term, local: "minCount" | "maxCount"): number | undefined {
-    const value = object(node, SH + local);
+    const [value, ...others] = objects(node, SH + local)
+      .map((value) => ({ value, range: objectRange(node, SH + local, value) }))
+      .sort((a, b) => position(a.range) - position(b.range));
     if (!value) return undefined;
-    const number = value.termType === "Literal" ? numberOf(value.value, "integer") : undefined;
+    const [second] = others;
+    if (second)
+      throw refused(`sh:${local} has ${others.length + 1} values, and can have one`, second.range);
+    const number =
+      value.value.termType === "Literal" ? numberOf(value.value.value, "integer") : undefined;
     if (number !== undefined && number >= 0 && Number.isSafeInteger(number)) return number;
-    const range = objectRange(node, SH + local, value);
-    const written = range ? content.slice(range.start, range.end) : value.value;
+    const written = value.range ? content.slice(value.range.start, value.range.end) : undefined;
+    throw refused(
+      `sh:${local} ${written ?? value.value.value} is not a non-negative integer`,
+      value.range,
+    );
+  }
+  /** What is wrong with the shapes at `range`. */
+  function refused(message: string, range: Range | undefined): SchemaError {
     // Syntax errors say which line as well, and the loader has nothing else to go by.
     const line = range ? ` (line ${content.slice(0, range.start).split(/\r\n|\r|\n/).length})` : "";
-    throw new SchemaError(`sh:${local} ${written} is not a non-negative integer${line}`, range);
+    return new SchemaError(message + line, range);
   }
   /** The values of a constraint that count. */
   const values = (node: Term, predicate: string) =>

@@ -84,6 +84,41 @@ test("a count is a non-negative integer, and anything else in its place is refus
   );
 });
 
+test("a count has one value, and two are refused whichever is written first", () => {
+  const source = (counts: string) =>
+    `${PREFIXES}\nex:S a sh:NodeShape ; sh:property ex:P .\nex:P sh:path ex:p ; ${counts} .`;
+  const refusal = (counts: string) => {
+    const text = source(counts);
+    try {
+      buildModel(parse(text));
+    } catch (error) {
+      assert.ok(error instanceof SchemaError, String(error));
+      assert.ok(error.range);
+      return [error.message, text.slice(error.range.start, error.range.end)];
+    }
+    assert.fail(`${counts} was taken`);
+  };
+  // One of the two is a count, so the order they are read in must not decide.
+  for (const count of ["sh:minCount", "sh:maxCount"]) {
+    const message = `${count} has 2 values, and can have one (line 8)`;
+    assert.deepEqual(refusal(`${count} 1, "many"`), [message, `"many"`]);
+    assert.deepEqual(refusal(`${count} "many", 1`), [message, "1"]);
+    // Two that are both counts do not agree on the bound either.
+    assert.deepEqual(refusal(`${count} 1, 2`), [message, "2"]);
+    assert.deepEqual(refusal(`${count} 2, 1`), [message, "1"]);
+    assert.deepEqual(refusal(`${count} 1, 01`), [message, "01"]);
+  }
+  // The second value is pointed at where it is in another statement.
+  assert.deepEqual(refusal(`sh:maxCount 1 .\nex:P sh:maxCount 2, 3`), [
+    "sh:maxCount has 3 values, and can have one (line 9)",
+    "2",
+  ]);
+  // One value written twice is one triple, and a minimum beside a maximum is one of each.
+  const [twice] = buildModel(parse(source("sh:minCount 1, 1 ; sh:maxCount 1 ; sh:maxCount 1")))
+    .shapes["S" as ShapeName]!.properties;
+  assert.deepEqual(twice?.cardinality, { kind: "one" });
+});
+
 test("value constraints decide the value type", () => {
   const XSD = "http://www.w3.org/2001/XMLSchema#";
   assert.deepEqual(property("label").value, {

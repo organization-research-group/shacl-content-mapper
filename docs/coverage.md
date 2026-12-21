@@ -68,6 +68,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 
 - [x] `sh:minCount` and `sh:maxCount` count distinct value nodes on mapped paths. Counts on nested list members are tracked above.
 - [x] A count that is not a literal with the lexical form of a non-negative integer is an error in the shapes file, on a property and on the members of a list. It is not a mapping failure
+- [x] So is a count with more than one value, such as `sh:maxCount 1, 2`. SHACL allows one, and which of two bounds the property would depend on the order they are read in
 
 ### Logical (§4.6)
 

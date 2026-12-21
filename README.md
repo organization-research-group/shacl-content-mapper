@@ -95,6 +95,16 @@ A named node shape becomes an interface and a value of the same name, with
 inline. Every object has `$node` (the RDF/JS term) and `$shape` (the shape's
 name, or `null`), which narrows unions.
 
+A reference to a named shape that the file says nothing about, in `sh:node`,
+`sh:or` or `sh:xone`, is a type error at the reference:
+
+```
+x.shapes.ttl(5,47): error TS2304: Cannot find name 'PersonShap_is_not_described_in_this_file'.
+```
+
+A shape described in another file is reported too, because shapes cannot yet
+span files. At runtime, reading a value of such a property throws.
+
 Properties are getters on the object itself. Copying an object with `{ ...book }`
 or passing it to `JSON.stringify` reads all of them, and throws if one breaks
 the shape. JSON holds nested shapes in full. A node that is already being
@@ -163,8 +173,11 @@ VS Code, see `dhtml-vscode` in the sample mapper below.
   and Daniel Rosenwasser's
   [sample mapper](https://github.com/DanielRosenwasser/content-mapper-sample).
 - Compound extensions work, so `.shapes.ttl` leaves other `.ttl` files alone.
-- Mapper diagnostics are for syntax errors and stop the file from being
-  checked. They appear as `error shacl1` at the Turtle position.
+- While a mapper reports a diagnostic, `tsc` reports no type errors for the
+  project at all. Diagnostics are therefore used only for Turtle syntax
+  errors, and appear as `error shacl1` at the Turtle position. Anything else
+  wrong in a shapes file becomes a type error in the generated module,
+  mapped back to the Turtle.
 - Several virtual spans may map to one original span.
 - With `--incremental`, output is cached by package name and version. While
   changing the mapper, bump the version or pass `--force`.

@@ -9,6 +9,7 @@ import type {
   NamedShape,
   Path,
   Property,
+  Range,
   Representation,
   Shape,
   ShapeName,
@@ -130,6 +131,18 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
     return { kind: "inline", shape };
   }
 
+  /** A reference to a named node that is the subject of no triple, so the file does not say what shape it is. */
+  function undescribed(node: Term, source: Range | undefined): ValueType | undefined {
+    if (node.termType !== "NamedNode" || store.countQuads(node, null, null, null) > 0)
+      return undefined;
+    return {
+      kind: "undescribed",
+      iri: node.value,
+      name: pascalCase(localName(node.value)),
+      source,
+    };
+  }
+
   function shapeBody(node: Term): Shape {
     const skipped: string[] = [];
     const candidates = objects(node, SH + "property")
@@ -207,12 +220,16 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
     if (members) return { kind: "list", member: valueType(members) };
 
     const shape = object(node, SH + "node");
-    if (shape) return reference(shape);
+    if (shape) return undescribed(shape, objectRange(node, SH + "node", shape)) ?? reference(shape);
 
     const alternatives = object(node, SH + "or") ?? object(node, SH + "xone");
     if (alternatives) {
-      const members = list(alternatives).map((member) =>
-        isNodeShape(member) ? reference(member) : valueType(member),
+      const members = cells(alternatives).flatMap((cell) =>
+        objects(cell, RDF + "first").map(
+          (member) =>
+            undescribed(member, objectRange(cell, RDF + "first", member)) ??
+            (isNodeShape(member) ? reference(member) : valueType(member)),
+        ),
       );
       return members.length === 1 && members[0] ? members[0] : { kind: "union", members };
     }
@@ -266,18 +283,17 @@ export function buildModel({ store, nodeRange, objectRange }: ParsedTurtle): Mod
     ];
   }
 
-  function list(head: Term): Term[] {
-    const items: Term[] = [];
-    const seen = new Set<string>();
+  const list = (head: Term): Term[] => cells(head).flatMap((cell) => objects(cell, RDF + "first"));
+
+  function cells(head: Term): Term[] {
+    const seen = new Map<string, Term>();
     for (
       let cell: Term | undefined = head;
       cell && !seen.has(cell.value);
       cell = object(cell, RDF + "rest")
-    ) {
-      seen.add(cell.value);
-      items.push(...objects(cell, RDF + "first"));
-    }
-    return items;
+    )
+      seen.set(cell.value, cell);
+    return [...seen.values()];
   }
 
   // Declared node shapes are the entry points; the rest are reached by reference.

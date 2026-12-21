@@ -14,15 +14,6 @@ These come before anything new. One commit each, with tests.
   cannot clash with a camel-cased name. A predicate written as a full IRI is
   named by that IRI. Two property shapes with the same path still need a
   number.
-- **Undefined shapes.** `sh:node ex:PersonShap` exports an empty interface
-  when nothing in the file describes `ex:PersonShap`. Emit a type name that
-  does not resolve, mapped to the reference, so that TypeScript reports it
-  there. The same goes for members of `sh:or` and `sh:xone`. A mapper
-  diagnostic will not do: it hides every other type error in the project.
-  The name must be one that cannot exist, such as
-  `PersonShap_is_not_described_in_this_file`, because `Event` or `Text` would
-  resolve to the DOM type. Until shapes can span files (step 7), a shape
-  described in another file is reported too.
 - **`sh:nodeKind` beside other constraints.** It is ignored next to `sh:node`
   or `sh:or`, so a blank node is accepted where the shape says `sh:IRI`. Five
   property shapes in `org.shapes.ttl` do this, `:Author` and `:Publisher`

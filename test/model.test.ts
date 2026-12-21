@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import type { Model, Property, ShapeName } from "../src/ir.ts";
+import type { Model, Property, ShapeName, ValueType } from "../src/ir.ts";
 import { buildModel } from "../src/model.ts";
 import { parseTurtle } from "../src/turtle.ts";
 
@@ -132,15 +132,40 @@ test("a nested property with the list-member path makes the value a list", () =>
   });
 });
 
-test("sh:node dash:ListShape alone does not make a list", () => {
-  const { shapes } = model(`
+test("a reference to a named shape that the file does not describe is not a shape", () => {
+  const source = `
     @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
     @prefix dash: <http://datashapes.org/dash#> .
-    ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:node dash:ListShape ] .`);
-  assert.deepEqual(shapes["S" as ShapeName]?.properties[0]?.value, {
-    kind: "shape",
-    name: "ListShape",
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:a ; sh:node ex:PersonShap ] ;
+      sh:property [ sh:path ex:b ; sh:or ( ex:S ex:person-shap ) ] ;
+      sh:property [ sh:path ex:c ; sh:node dash:ListShape ] ;
+      sh:property [ sh:path ex:d ; sh:node ex:Labelled ] .
+    ex:Labelled <http://www.w3.org/2000/01/rdf-schema#label> "Only a label" .`;
+  const { shapes } = model(source);
+  const [a, b, c, d] = shapes["S" as ShapeName]?.properties.map((each) => each.value) ?? [];
+  const written = (value: ValueType | undefined) =>
+    value?.kind === "undescribed" &&
+    value.source &&
+    source.slice(value.source.start, value.source.end);
+
+  assert.partialDeepStrictEqual(a, {
+    kind: "undescribed",
+    iri: "http://example.org/PersonShap",
+    name: "PersonShap",
   });
+  assert.equal(written(a), "ex:PersonShap");
+  assert.ok(b?.kind === "union");
+  assert.deepEqual(b.members[0], { kind: "shape", name: "S" });
+  assert.partialDeepStrictEqual(b.members[1], { kind: "undescribed", name: "PersonShap" });
+  assert.equal(written(b.members[1]), "ex:person-shap");
+  assert.partialDeepStrictEqual(c, {
+    kind: "undescribed",
+    iri: "http://datashapes.org/dash#ListShape",
+  });
+  // Any triple about the node counts as describing it.
+  assert.deepEqual(d, { kind: "shape", name: "Labelled" });
+  assert.deepEqual(Object.keys(shapes), ["S", "Labelled"]);
 });
 
 test("every form of property path is parsed", () => {

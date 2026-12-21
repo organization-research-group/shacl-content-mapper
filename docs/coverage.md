@@ -10,6 +10,7 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 
 - [x] Node shapes declared with `rdf:type sh:NodeShape`
 - [x] Node shapes that are only referenced (`sh:node`, members of `sh:or`)
+- [x] A reference to a named shape that is the subject of no triple, as a type error at the reference
 - [ ] Node shapes with neither a type nor a reference
 - [ ] `sh:targetClass`, several per shape. Used by `all()` and to tell union members apart. Partial: instances of subclasses are not included
 - [x] Implicit class targets (a shape that is also an `rdfs:Class`)
@@ -106,13 +107,14 @@ property's doc comment.
 
 - [ ] SHACL-SPARQL (`sh:sparql`, custom constraint components)
 - [ ] Running a SHACL engine for what types cannot express
-- [ ] Shapes split over several files (`owl:imports`)
+- [ ] Shapes split over several files (`owl:imports`). Until then, a reference to a shape in another file is a type error
 
 ## Mapper and tooling
 
 - [x] `initialize`, `openProject`, `transform`, `closeProject`
 - [x] UTF-8 and UTF-16 position encodings
 - [x] Turtle syntax errors as diagnostics at the offending token
+- [x] Type errors in the generated module reported at the Turtle position, tested against `tsc`
 - [x] Span mappings for shape and property names
 - [x] Go-to-definition and hover, tested against `tsc --lsp`
 - [x] Node loader (`--import shacl-content-mapper/register`)

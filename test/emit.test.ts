@@ -79,6 +79,24 @@ test("every mapping links an identifier to the token it came from", () => {
   }
 });
 
+test("a reference to a shape the file does not describe is a name that cannot resolve", () => {
+  const source = `@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    ex:S a sh:NodeShape ; sh:property [ sh:path ex:author ; sh:or ( ex:S ex:PersonShap ) ] .`;
+  const { text, mappings, diagnostics } = transformShapes(source);
+  assert.equal(diagnostics, undefined);
+  assert.match(
+    text,
+    /readonly author: readonly \(S \| PersonShap_is_not_described_in_this_file\)\[\];/,
+  );
+  const pairs = mappings?.map(
+    ([vs, vl, os, ol]) => `${text.slice(vs, vs + vl)} <- ${source.slice(os, os + ol)}`,
+  );
+  assert.ok(
+    pairs?.includes("PersonShap_is_not_described_in_this_file <- ex:PersonShap"),
+    pairs?.join("\n"),
+  );
+});
+
 test("a Turtle syntax error becomes a diagnostic at the offending token", () => {
   const source = `@prefix sh: <http://www.w3.org/ns/shacl#> .\n<http://example.org/S> a sh:NodeShape ;\n  sh:property [ sh:path nope:thing ] .\n`;
   const { text, diagnostics } = transformShapes(source);

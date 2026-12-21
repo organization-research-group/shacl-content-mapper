@@ -130,6 +130,31 @@ test("union members that are shapes are told apart by target class", () => {
   );
 });
 
+test("a value where the shape is not described throws when it is read", () => {
+  const undescribed = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> .
+    ex:Book a sh:NodeShape ; sh:targetClass ex:BookClass ;
+      sh:property [ sh:path ex:author ; sh:node ex:PersonShap ] ;
+      sh:property [ sh:path ex:about ; sh:or ( ex:Book ex:PersonShap ) ] .`);
+  assert.ok(undescribed.ok);
+  const { Book } = instantiate(buildModel(undescribed.turtle));
+  assert.ok(Book);
+  const store = data(`
+    ex:b1 a ex:BookClass ; ex:author ex:ada ; ex:about ex:b2, ex:ada .
+    ex:b2 a ex:BookClass ; ex:about ex:b1 .`);
+  const book = (node: string) => Book.from(store, EX + node) as any;
+  const message =
+    /<http:\/\/example\.org\/ada> is not .*a node for <http:\/\/example\.org\/PersonShap>, which the shapes file does not describe/;
+  assert.throws(() => book("b1").author, message);
+  assert.throws(() => book("b1").about, message);
+  // Nothing has to be converted, and the other members of a union still work.
+  assert.deepEqual(book("b2").author, []);
+  assert.deepEqual(
+    book("b2").about.map((each: any) => each.$shape),
+    ["Book"],
+  );
+});
+
 test("an RDF list is read in order, duplicates included", () => {
   const store = data(`
     ex:w ex:steps ( "cut" "fold" "cut" ) ; ex:makers ( ex:bo ex:ada ex:bo ) .

@@ -164,6 +164,10 @@ function typeOf(value: ValueType, indent: string): Fragment {
     case "inline":
       out.add(`{\n${indent}  readonly $shape: null;\n${indent}  readonly $node: $rt.Term;\n`);
       return out.add(properties(value.shape, `${indent}  `)).add(`${indent}}`);
+    case "undescribed":
+      // Shape names have no underscore after the first character, so this
+      // name never resolves, and TypeScript reports it at the reference.
+      return out.mapped(`${value.name}_is_not_described_in_this_file`, value.source);
     case "list":
       return arrayOf(value.member, typeOf(value.member, indent));
     case "enum":

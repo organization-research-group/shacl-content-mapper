@@ -31,6 +31,11 @@ export type ValueType =
   | { kind: "shape"; name: ShapeName }
   /** A node described by a blank-node shape, which has no name to refer to */
   | { kind: "inline"; shape: Shape }
+  /**
+   * A reference, written at `source`, to a named shape that the file does not
+   * describe. `name` is what the shape would have been exported as.
+   */
+  | { kind: "undescribed"; iri: string; name: string; source?: Range }
   /** An `rdf:List`, read in order */
   | { kind: "list"; member: ValueType }
   /** `sh:or`, `sh:xone` */

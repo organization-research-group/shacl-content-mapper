@@ -153,6 +153,9 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
       case "inline":
         if (!isNode(term)) throw mismatch();
         return make(type.shape, null, dataset, term);
+      case "undescribed":
+        // Nothing says what the value should be, so no term fits.
+        throw mismatch();
       case "list": {
         const members: unknown[] = [];
         const cells = new Set<string>();
@@ -203,6 +206,8 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
         return isNode(term) && hasTargetClass(term, shapeNamed(model, type.name), dataset);
       case "inline":
         return isNode(term) && hasTargetClass(term, type.shape, dataset);
+      case "undescribed":
+        return false;
     }
   }
 
@@ -224,6 +229,8 @@ export function instantiate(model: Model): Record<string, Shape<unknown>> {
         return `a node for ${type.name}${describeTargets(shapeNamed(model, type.name))}`;
       case "inline":
         return `a node for an anonymous shape${describeTargets(type.shape)}`;
+      case "undescribed":
+        return `a node for <${type.iri}>, which the shapes file does not describe`;
     }
   }
 

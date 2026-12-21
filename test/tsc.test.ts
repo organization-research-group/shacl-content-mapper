@@ -1,0 +1,67 @@
+// What `tsc` reports for a project that imports a shapes file. It runs the
+// built mapper, so `npm run build` comes first.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const repo = fileURLToPath(new URL("../", import.meta.url));
+
+/** Type-checks a project made of the given files and returns what `tsc` prints, by line. */
+function check(t: test.TestContext, files: Record<string, string>): string[] {
+  const project = mkdtempSync(join(tmpdir(), "shacl-content-mapper-"));
+  t.after(() => rmSync(project, { recursive: true }));
+  // The mapper is resolved by name, as where it is installed, with the RDF/JS types beside it.
+  const modules = join(project, "node_modules");
+  mkdirSync(modules);
+  symlinkSync(repo, join(modules, "shacl-content-mapper"));
+  symlinkSync(`${repo}node_modules/@rdfjs`, join(modules, "@rdfjs"));
+  const tsconfig = {
+    compilerOptions: {
+      module: "nodenext",
+      target: "es2022",
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      types: [],
+    },
+    contentMappers: [{ package: "shacl-content-mapper" }],
+  };
+  for (const [name, content] of Object.entries({
+    "tsconfig.json": JSON.stringify(tsconfig),
+    ...files,
+  }))
+    writeFileSync(join(project, name), content);
+  const { stdout } = spawnSync(`${repo}node_modules/.bin/tsc`, ["--runExternalCode"], {
+    cwd: project,
+    encoding: "utf8",
+  });
+  return stdout.trim().split("\n");
+}
+
+test("a shape the file does not describe is an error at the reference, beside the other type errors", (t) => {
+  const errors = check(t, {
+    "x.shapes.ttl": `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://example.org/> .
+
+ex:BookShape a sh:NodeShape ;
+    sh:property [ sh:path ex:author ; sh:node ex:PersonShap ] ;
+    sh:property [ sh:path ex:publisher ; sh:or ( ex:BookShape ex:JournalShap ) ] .
+`,
+    "main.ts": `import type { BookShape } from "./x.shapes.ttl";
+export const titel = (book: BookShape) => book.titel;
+`,
+    "other.ts": `export const wrong: string = 1;
+`,
+  });
+  assert.deepEqual(errors, [
+    "main.ts(2,48): error TS2339: Property 'titel' does not exist on type 'BookShape'.",
+    "other.ts(1,14): error TS2322: Type 'number' is not assignable to type 'string'.",
+    "x.shapes.ttl(5,47): error TS2304: Cannot find name 'PersonShap_is_not_described_in_this_file'.",
+    "x.shapes.ttl(6,63): error TS2304: Cannot find name 'JournalShap_is_not_described_in_this_file'.",
+  ]);
+});

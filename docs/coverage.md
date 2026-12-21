@@ -11,7 +11,7 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 - [x] Node shapes declared with `rdf:type sh:NodeShape`
 - [x] Node shapes that are only referenced (`sh:node`, members of `sh:or`)
 - [ ] Node shapes with neither a type nor a reference
-- [x] `sh:targetClass`, several per shape. Used by `all()` and to tell union members apart
+- [ ] `sh:targetClass`, several per shape. Used by `all()` and to tell union members apart. Partial: instances of subclasses are not included
 - [x] Implicit class targets (a shape that is also an `rdfs:Class`)
 - [ ] `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`
 - [x] `sh:deactivated` on property shapes

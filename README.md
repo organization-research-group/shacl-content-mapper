@@ -78,27 +78,74 @@ The example uses two Turtle files:
 
 ## Layout
 
+A Turtle file is compiled to a model, and the model is used twice.
+
 ```
 x.shapes.ttl
-    │  turtle.ts            N3.js parse, with source positions
+    │  compile/turtle.ts            N3.js parse, with source positions
     ▼
   quads + positions
-    │  shacl.ts             the only code that interprets SHACL
+    │  compile/shacl.ts      the only code that interprets SHACL
     ▼
-  model (ir.ts)            plain JSON
-    ├─ emit.ts             virtual .ts module + span mappings   (type checking)
-    └─ runtime.ts          objects over an RDF/JS dataset        (execution)
+  model (ir.ts)                    plain JSON
+    ├─ compile/emit.ts             virtual .ts module + span mappings   (type checking)
+    └─ runtime/                    objects over an RDF/JS dataset        (execution)
 ```
 
-- `turtle.ts`, `shacl.ts`, `emit.ts` and `transform.ts` are the
-  compiler, in `src/compile/`. The rest are in `src/`.
-- `runtime.ts` exports what a consumer imports. The code is in
-  `src/runtime/`.
-- `server.ts` is the mapper process `tsc` starts.
-- `loader.ts` and `register.ts` are Node module hooks. A mapper only covers
-  type checking, so something else has to provide the value at runtime.
-- `transform.ts` has the entry points for both, which a bundler plugin
-  could call as well.
+The source is in `src/`.
+
+```text
+ir.ts                  model types and the helpers both halves share
+namespaces.ts          RDF, RDFS, SH, XSD
+protocol.ts            the content mapper protocol of tsc
+
+server.ts              the process that tsc starts
+register.ts, loader.ts Node module hooks
+runtime.ts             what a consumer imports, exported by name from runtime/
+
+compile/               Turtle to virtual declarations, or to the source of a module
+  turtle.ts            parsing, with source positions
+  n3-tokens.d.ts       declarations for the token hooks of N3.js
+  graph.ts             queries on the store, list cells, property paths
+  shacl.ts             buildModel: what the SHACL constraints come to
+  names.ts             names of properties and exports
+  emit.ts              shape model to TypeScript
+  fragment.ts          text with span mappings, quoted keys and doc comments
+  transform.ts         entry points for the server and the loader
+
+runtime/               model and dataset to application objects
+  shape.ts             Shape<T>, instantiate, and which nodes are targets
+  mapping.ts           one call: the queue, what it remembers, conversion, toJSON
+  errors.ts            ShapeError, result types, the wording of a failure
+  unions.ts            which member of a union a term is read as
+  paths.ts             following a path, RDF lists, questions of one term
+  literals.ts          literal to value, and the types of those values
+```
+
+A mapper only covers type checking, so the Node hooks provide the value at
+runtime. Both go through `compile/transform.ts`, which a bundler plugin could
+call as well.
+
+Only `compile/` imports the Turtle parser. The runtime does not import
+`compile/`, and neither do `ir.ts`, `namespaces.ts` and `protocol.ts`, which
+both halves use. `npm run lint` fails on an import that breaks this.
+
+### Reading order
+
+Start with `ir.ts`, the model that everything else makes or reads. Then
+follow an import one of two ways.
+
+1. **Type checking.** `server.ts` calls `compile/transform.ts`. For shapes
+   that runs `parseTurtle` in `turtle.ts`, `buildModel` in `shacl.ts` and
+   `emitTypes` in `emit.ts`. Look in `graph.ts` for how a path is parsed,
+   `names.ts` for how a property is named, and `fragment.ts` for how a
+   generated identifier maps back to the Turtle.
+2. **Execution.** `register.ts` installs `loader.ts`, which calls
+   `compile/transform.ts` as well. The module it emits embeds the model and
+   calls `instantiate`. `runtime.ts` lists the public API.
+   `runtime/shape.ts` has the four methods, and `runtime/mapping.ts` the
+   queue, the caching and the serialization. `runtime/paths.ts` shows how a
+   path is followed.
 
 The types and the runtime come from one model, and choices both must agree
 on (cardinality, how a literal is represented) are stored in the model as
@@ -307,6 +354,6 @@ VS Code, see `dhtml-vscode` in the sample mapper below.
 - Several virtual spans may map to one original span.
 - With `--incremental`, output is cached by package name and version. While
   changing the mapper, bump the version or pass `--force`.
-- N3.js has no positions on quads. `turtle.ts` gets them from the parser's
+- N3.js has no positions on quads. `compile/turtle.ts` gets them from the parser's
   `onToken` callbacks (N3.js 2.11) and a data factory that records what it
   creates.

@@ -24,6 +24,8 @@ the compiler is beside it in `compile/`.
   independent of the Turtle parser and compiler. The lint rules in `eslint.config.js`
   hold it to that.
 
+The [README](README.md#layout) has the whole tree and an order to read it in.
+
 When a mapping rule changes, trace it from the model through both paths. Test the inferred
 type and the returned value or `ShapeError`. The consumers in `test/acceptance/` exercise
 both paths through the built package.

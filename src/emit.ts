@@ -151,6 +151,17 @@ function arrayOf(element: ValueType, type: Fragment): Fragment {
     .add(compound ? ")[]" : "[]");
 }
 
+/** `readonly [T, ...T[]]`. The type is written twice, so it is made twice. */
+function nonEmptyArrayOf(element: ValueType, type: () => Fragment): Fragment {
+  const compound = isCompound(element);
+  return new Fragment()
+    .add("readonly [")
+    .add(type())
+    .add(compound ? ", ...(" : ", ...")
+    .add(type())
+    .add(compound ? ")[]]" : "[]]");
+}
+
 function isCompound(type: ValueType): boolean {
   if (type.kind === "iriOnly") return isCompound(type.value);
   return type.kind === "union" || type.kind === "enum" || type.kind === "list";
@@ -177,8 +188,13 @@ function typeOf(value: ValueType, indent: string): Fragment {
       // Shape names have no underscore after the first character, so this
       // name never resolves, and TypeScript reports it at the reference.
       return out.mapped(`${value.name}_is_not_described_in_this_file`, value.source);
-    case "list":
-      return arrayOf(value.member, typeOf(value.member, indent));
+    case "list": {
+      const member = () => typeOf(value.member, indent);
+      // With a member required, the list has a first one.
+      return value.min > 0
+        ? nonEmptyArrayOf(value.member, member)
+        : arrayOf(value.member, member());
+    }
     case "enum":
       return out.add([...new Set(value.values.map(enumType))].join(" | ") || "never");
     case "union":

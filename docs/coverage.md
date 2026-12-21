@@ -33,7 +33,7 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 - [x] Alternative paths
 - [x] `sh:zeroOrMorePath`, `sh:oneOrMorePath`, `sh:zeroOrOnePath`
 - [x] RDF lists as ordered arrays
-- [x] `sh:minCount`, `sh:maxCount` on the members of a list count its distinct members, so one that is repeated counts once
+- [x] `sh:minCount`, `sh:maxCount` on the members of a list count its distinct members, so one that is repeated counts once. A positive minimum types the list as `readonly [T, ...T[]]`
 
 A list is recognised by a nested property shape whose path is
 `( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`, which types the members. It

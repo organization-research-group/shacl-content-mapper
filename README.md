@@ -240,7 +240,8 @@ That gives `authorList: readonly PersonShape[] | undefined`, in list order.
 distinct members of the list, as SHACL counts value nodes. `( :ada :ada )`
 comes back as two entries and counts as one: it passes `sh:maxCount 1` and
 fails `sh:minCount 2`. A property with no list is not checked this way. An
-empty list is.
+empty list is. With a minimum of one or more the type is
+`readonly [T, ...T[]]`, so the first member needs no check.
 
 ### Unions
 

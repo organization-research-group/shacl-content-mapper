@@ -48,6 +48,24 @@ test("a number in sh:in is a literal type only when it is finite", () => {
   assert.ok(text.includes("readonly wrong: readonly (number)[];"), text);
 });
 
+test("a list whose members have a minimum is a tuple with a first member", () => {
+  const members = "sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )";
+  const { text } =
+    transformShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <http://example.org/> .
+    @prefix xsd: <http://www.w3.org/2001/XMLSchema#> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:any ; sh:maxCount 1 ; sh:property [ ${members} ; sh:datatype xsd:string ; sh:maxCount 2 ] ] ;
+      sh:property [ sh:path ex:some ; sh:maxCount 1 ; sh:property [ ${members} ; sh:datatype xsd:string ; sh:minCount 1 ] ] ;
+      sh:property [ sh:path ex:either ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:property [ ${members} ; sh:in ( "a" "b" ) ; sh:minCount 2 ] ] ;
+      sh:property [ sh:path ex:each ; sh:property [ ${members} ; sh:node ex:S ; sh:minCount 1 ] ] .`);
+  assert.ok(text.includes("readonly any: readonly string[] | undefined;"), text);
+  assert.ok(text.includes("readonly some: readonly [string, ...string[]] | undefined;"), text);
+  assert.ok(text.includes(`readonly either: readonly ["a" | "b", ...("a" | "b")[]];`), text);
+  assert.ok(text.includes("readonly each: readonly (readonly [S, ...S[]])[];"), text);
+  assert.doesNotMatch(text, /readonly readonly/);
+});
+
 test("shapes are exported in source order", () => {
   const { text } = transformShapes(fixture("org.shapes.ttl"));
   const names = [...text.matchAll(/^export interface (\w+)/gm)].map((match) => match[1]);

@@ -1,12 +1,20 @@
 @prefix : <http://example.org/shapes#> .
 @prefix ex: <http://example.org/> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
 :OrderShape
     a sh:NodeShape ;
     sh:targetClass ex:Order ;
     # Nested properties describe the value where it is used, with no shape of its own.
+    # A list whose members have a minimum has a first member.
+    sh:property [
+        sh:path ex:lines ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:datatype xsd:string ; sh:minCount 1 ]
+    ] ;
     sh:property [
         sh:path ex:address ;
         sh:maxCount 1 ;

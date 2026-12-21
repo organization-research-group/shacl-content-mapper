@@ -30,7 +30,8 @@ import type {
 } from "../ir.ts";
 import { RDF, RDFS, SH, XSD } from "../namespaces.ts";
 import { reader, samePath, termKey } from "./graph.ts";
-import { camelCase, localName, pascalCase, unique } from "./names.ts";
+import { camelCase, localName, pascalCase, propertyNames, unique } from "./names.ts";
+import type { NameCandidate } from "./names.ts";
 import type { ParsedTurtle } from "./turtle.ts";
 
 /** How SHACL addresses the members of an RDF list: `( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`. */
@@ -243,80 +244,67 @@ export function buildModel({ content, store, nodeRange, objectRange }: ParsedTur
     return token && !token.startsWith("<") ? token : iri;
   }
 
+  /** The properties of a shape, in the order they are written, and the property shapes left out. */
   function shapeBody(node: Term): Shape {
-    const skipped: string[] = [];
-    const candidates = properties(node)
+    const read = properties(node)
       .sort(
         (a, b) =>
           position(objectRange(node, SH + "property", a)) -
           position(objectRange(node, SH + "property", b)),
       )
-      .flatMap((propertyShape) => {
-        const pathNode = object(propertyShape, SH + "path");
-        const parsed = pathNode && path(pathNode);
-        const given = object(propertyShape, SH + "name");
-        // Only a single predicate implies a name. Any other path needs sh:name.
-        const name =
-          given?.value ?? (parsed?.kind === "predicate" ? localName(parsed.iri) : undefined);
-        if (pathNode && parsed && name !== undefined) {
-          const source =
-            parsed.kind === "predicate"
-              ? objectRange(propertyShape, SH + "path", pathNode)
-              : given && objectRange(propertyShape, SH + "name", given);
-          // What the name gives way to, in turn, while another property has the same one.
-          const fallbacks =
-            parsed.kind === "predicate"
-              ? [camelCase(localName(parsed.iri)), written(source, parsed.iri)]
-              : [];
-          return [{ propertyShape, path: parsed, name: camelCase(name), fallbacks, source }];
-        }
-        const label =
-          propertyShape.termType === "NamedNode"
-            ? localName(propertyShape.value)
-            : "anonymous property shape";
-        skipped.push(
-          `${label}: ${parsed ? "a path that is not a single predicate needs sh:name" : "no usable sh:path"}`,
-        );
-        return [];
-      });
-
-    // A name that two paths share gives way for both: to the local name of the
-    // path, and if that is shared as well, to the predicate as the Turtle
-    // writes it. Property shapes with the same path keep the name, since they
-    // read the same values whatever their order.
-    const named = [0, 1].reduce(
-      (all, round) =>
-        all.map((each) =>
-          all.some((other) => other.name === each.name && !samePath(other.path, each.path))
-            ? { ...each, name: each.fallbacks[round] ?? each.name }
-            : each,
-        ),
-      candidates,
-    );
-
-    // The first to have a name keeps it and the rest get a number, which is
-    // chosen with every name known, so that it is not what another is called.
-    const given = new Set(["$shape", "$node", "toJSON"]);
-    const taken = new Set([...given, ...named.map((each) => each.name)]);
-    const built = named.map(({ propertyShape, path, name, source }): Property => {
-      const { type, omitted } = describeValue(propertyShape, OF_PROPERTY);
-      const first = !given.has(name);
-      given.add(name);
-      return {
-        name: first ? name : unique(name, taken),
-        path,
-        cardinality: cardinality(counts(propertyShape)),
-        value: type,
-        description: object(propertyShape, SH + "description")?.value,
-        untyped: [...new Set(omitted)].sort(),
-        source,
-      };
-    });
-
+      .map(candidate);
+    const settled = propertyNames(read.flatMap((each) => ("skipped" in each ? [] : [each])));
     return {
       targetClasses: targetClasses(node),
-      properties: built,
-      skipped,
+      properties: settled.map(property),
+      skipped: read.flatMap((each) => ("skipped" in each ? [each.skipped] : [])),
+    };
+  }
+
+  /**
+   * What a property shape says of its path and name, before the names of a
+   * shape are settled against each other. One with no path that can be read,
+   * or no name to go by, is left out, with the reason.
+   */
+  function candidate(propertyShape: Term): Candidate | { skipped: string } {
+    const pathNode = object(propertyShape, SH + "path");
+    const parsed = pathNode && path(pathNode);
+    const given = object(propertyShape, SH + "name");
+    // Only a single predicate implies a name. Any other path needs sh:name.
+    const name = given?.value ?? (parsed?.kind === "predicate" ? localName(parsed.iri) : undefined);
+    if (pathNode && parsed && name !== undefined) {
+      const source =
+        parsed.kind === "predicate"
+          ? objectRange(propertyShape, SH + "path", pathNode)
+          : given && objectRange(propertyShape, SH + "name", given);
+      // The local name of the path, then the predicate as the Turtle writes it.
+      const fallbacks =
+        parsed.kind === "predicate"
+          ? [camelCase(localName(parsed.iri)), written(source, parsed.iri)]
+          : [];
+      return { propertyShape, path: parsed, name: camelCase(name), fallbacks, source };
+    }
+    const label =
+      propertyShape.termType === "NamedNode"
+        ? localName(propertyShape.value)
+        : "anonymous property shape";
+    const reason = parsed
+      ? "a path that is not a single predicate needs sh:name"
+      : "no usable sh:path";
+    return { skipped: `${label}: ${reason}` };
+  }
+
+  /** The property that a candidate becomes under the name it ended up with. */
+  function property({ propertyShape, path, name, source }: Candidate): Property {
+    const { type, omitted } = describeValue(propertyShape, OF_PROPERTY);
+    return {
+      name,
+      path,
+      cardinality: cardinality(counts(propertyShape)),
+      value: type,
+      description: object(propertyShape, SH + "description")?.value,
+      untyped: [...new Set(omitted)].sort(),
+      source,
     };
   }
 
@@ -509,6 +497,12 @@ function applyNodeKind(type: ValueType, kinds: NodeKind[]): ValueType {
     default:
       return { kind: "only", of: kinds, value: type };
   }
+}
+
+/** A property shape that has a path and a name to go by, and where that name is written. */
+interface Candidate extends NameCandidate {
+  propertyShape: Term;
+  source: Range | undefined;
 }
 
 /** A value type, and the `sh:` constraints written beside it that it leaves out. */

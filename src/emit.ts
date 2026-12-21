@@ -235,7 +235,8 @@ function enumType(value: EnumValue): string {
       return number !== undefined && Number.isFinite(number) ? String(number) : "number";
     }
     case "boolean":
-      return String(booleanOf(value.value) === true);
+      // One that is not valid has no literal type, and the runtime gives it no value.
+      return String(booleanOf(value.value) ?? "boolean");
     case "string":
       return JSON.stringify(value.value);
     case "dateTime":

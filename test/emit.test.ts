@@ -50,6 +50,22 @@ test("a number in sh:in is a literal type only when it is finite", () => {
   assert.ok(text.includes("readonly wrong: readonly (number)[];"), text);
 });
 
+test("a boolean in sh:in is a literal type only when its lexical form is valid", () => {
+  const { text } = transformed(`
+    ex:S a sh:NodeShape ;
+      sh:property [ sh:path ex:written ; sh:in ( true false ) ] ;
+      sh:property [ sh:path ex:digits ; sh:in ( "1"^^xsd:boolean "0"^^xsd:boolean ) ] ;
+      sh:property [ sh:path ex:on ; sh:in ( true "1"^^xsd:boolean ) ] ;
+      sh:property [ sh:path ex:wrong ; sh:in ( "yes"^^xsd:boolean ) ] ;
+      sh:property [ sh:path ex:mixed ; sh:in ( "TRUE"^^xsd:boolean false ) ] .`);
+  assert.ok(text.includes("readonly written: readonly (true | false)[];"), text);
+  assert.ok(text.includes("readonly digits: readonly (true | false)[];"), text);
+  assert.ok(text.includes("readonly on: readonly (true)[];"), text);
+  // Not `false`: the runtime gives no value for it at all.
+  assert.ok(text.includes("readonly wrong: readonly (boolean)[];"), text);
+  assert.ok(text.includes("readonly mixed: readonly (boolean | false)[];"), text);
+});
+
 test("sh:description comes first in a property's doc comment", () => {
   const { text } = transformed(`
     ex:S a sh:NodeShape ;

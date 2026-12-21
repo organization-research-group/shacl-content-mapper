@@ -629,6 +629,21 @@ test("a number in sh:in is matched as the term it is written as, and returned as
   assert.throws(() => limits(`"0"^^xsd:double`), /is not one of/);
 });
 
+test("a boolean in sh:in is returned as its value, and one that is not valid matches nothing", () => {
+  const { Switch } = shapes(`
+    ex:Switch a sh:NodeShape ;
+      sh:property [ sh:path ex:on ; sh:in ( true "0"^^xsd:boolean "1"^^xsd:boolean "yes"^^xsd:boolean ) ] .`);
+  assert.ok(Switch);
+  const on = (values: string) => (Switch.from(data(`ex:s ex:on ${values} .`), `${EX}s`) as any).on;
+  assert.deepEqual(on(`true, "0"^^xsd:boolean, "1"^^xsd:boolean`), [true, false, true]);
+  // It is in the list, so it is the list's type that has to allow for it having no value.
+  assert.throws(
+    () => on(`"yes"^^xsd:boolean`),
+    /Switch\.on of <.*s>: "yes"\S* is not a valid boolean$/,
+  );
+  assert.throws(() => on(`false`), /is not one of/);
+});
+
 test("union members that are shapes are told apart by target class", () => {
   const { Shelf } = shapes(`
     ex:Shelf a sh:NodeShape ; sh:property [ sh:path ex:holds ; sh:or ( ex:Book ex:Box ) ] .

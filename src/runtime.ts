@@ -99,12 +99,30 @@ export class ShapeError extends Error implements Cause {
   }
 }
 
-/** Thrown where a value does not fit, and caught where the node it stops was asked for. */
+/** Why a shape cannot map a node. */
+interface Failed {
+  /** From the node to a value of its own that does not fit, or else to the node that `next` is about. */
+  readonly path: readonly PathSegment[];
+  /** Why the node that the path leads to cannot be mapped, where that is what is wrong. */
+  readonly next?: Failed;
+  /** The value at the end that does not fit. */
+  readonly flaw: Omit<Cause, "path">;
+}
+
+/** Thrown where an object cannot be finished, and caught where its root was asked for. */
 class Failure {
-  readonly cause: Cause;
-  constructor(cause: Cause) {
-    this.cause = cause;
+  readonly entry: Entry;
+  readonly failed: Failed;
+  constructor(entry: Entry, failed: Failed) {
+    this.entry = entry;
+    this.failed = failed;
   }
+}
+
+function shapeError(root: Term, failed: Failed): ShapeError {
+  const path: PathSegment[] = [];
+  for (let each: Failed | undefined = failed; each; each = each.next) path.push(...each.path);
+  return new ShapeError(root, { ...failed.flaw, path });
 }
 
 /** `.part[0]["ex:alias"]` */
@@ -199,6 +217,20 @@ class Pairs<Value> {
   }
 }
 
+/** An object, and the shape whose properties it is to have. */
+interface Entry {
+  readonly shape: ShapeModel;
+  readonly object: Mapped;
+  /** Where the object was first found. A root was not found anywhere. */
+  readonly via: Place | undefined;
+}
+
+/** Where a value is: the object that has it, and the property and list positions that lead to it from there. */
+interface Place {
+  readonly entry: Entry;
+  readonly path: readonly PathSegment[];
+}
+
 /**
  * One call to a method of a shape. It maps a node once for each shape that
  * describes it, so nodes that share a value share the object, and a cycle in
@@ -209,10 +241,12 @@ class Mapping {
   private readonly dataset: DatasetCore;
   /** The objects of the roots that were mapped. */
   private readonly finished = new Pairs<Mapped>();
+  /** Why each node that could not be mapped could not, so that it is read once. */
+  private readonly failed = new Pairs<Failed>();
   /** The objects of the root being mapped. Some may lack properties, so they are dropped if it fails. */
   private unfinished = new Pairs<Mapped>();
-  /** From the root to the value being read. */
-  private readonly path: PathSegment[] = [];
+  /** The same objects in the order they were found, which is the order their properties are read in. */
+  private found: Entry[] = [];
 
   constructor(model: Model, dataset: DatasetCore) {
     this.model = model;
@@ -221,48 +255,77 @@ class Mapping {
 
   /** Maps a node that was asked for. */
   root(shape: NamedShape, node: Term): Result<Mapped> {
-    this.path.length = 0;
+    const finished = this.finished.get(shape, node);
+    if (finished) return { success: true, value: finished };
+    const failed = this.failed.get(shape, node);
+    if (failed) return { success: false, errors: [shapeError(node, failed)] };
+
     this.unfinished = new Pairs();
+    this.found = [];
+    const value = this.begin(shape, shape.name, node, undefined);
     try {
-      const value = this.object(shape, shape.name, node);
-      this.finished.addAll(this.unfinished);
-      return { success: true, value };
+      // An object is filled after the one that led to it, not inside it, so
+      // the stack is no deeper for data that is. The loop takes in what it adds.
+      for (const entry of this.found) this.fill(entry);
     } catch (thrown) {
-      if (thrown instanceof Failure)
-        return { success: false, errors: [new ShapeError(node, thrown.cause)] };
-      throw thrown;
+      if (!(thrown instanceof Failure)) throw thrown;
+      // Whatever led to an object that cannot be finished cannot be either.
+      let { entry, failed } = thrown;
+      this.failed.set(entry.shape, entry.object.$node, failed);
+      while (entry.via) {
+        failed = { path: entry.via.path, next: failed, flaw: failed.flaw };
+        entry = entry.via.entry;
+        this.failed.set(entry.shape, entry.object.$node, failed);
+      }
+      return { success: false, errors: [shapeError(node, failed)] };
     }
+    this.finished.addAll(this.unfinished);
+    return { success: true, value };
   }
 
-  /** The object `shape` makes of `node`, with every property read. */
-  private object(shape: ShapeModel, name: string | null, node: Term): Mapped {
+  /** An object for `shape` to describe `node`, whose properties are read later. */
+  private begin(
+    shape: ShapeModel,
+    name: string | null,
+    node: Term,
+    via: Place | undefined,
+  ): Mapped {
+    const object: Mapped = { $shape: name, $node: node };
+    // Not enumerable, so a copy of the object does not carry it.
+    Object.defineProperty(object, "toJSON", { value: () => plain(object, []) });
+    mapped.add(object);
+    this.unfinished.set(shape, node, object);
+    this.found.push({ shape, object, via });
+    return object;
+  }
+
+  /** The object that `shape` makes of the node found at `place`. */
+  private object(shape: ShapeModel, name: string | null, node: Term, place: Place): Mapped {
     const existing = this.finished.get(shape, node) ?? this.unfinished.get(shape, node);
     if (existing) return existing;
-
-    const made: Mapped = { $shape: name, $node: node };
-    // Not enumerable, so a copy of the object does not carry it.
-    Object.defineProperty(made, "toJSON", { value: () => plain(made, []) });
-    mapped.add(made);
-    // Registered before its properties are read, so that a cycle ends here.
-    this.unfinished.set(shape, node, made);
-    const fail: Fail = (reason) => {
-      throw new Failure({ node, shape: name, path: [...this.path], reason });
-    };
-    for (const property of shape.properties) {
-      this.path.push(property.name);
-      made[property.name] = this.read(property, node, fail);
-      this.path.pop();
-    }
-    return made;
+    const failed = this.failed.get(shape, node);
+    if (failed)
+      throw new Failure(place.entry, { path: place.path, next: failed, flaw: failed.flaw });
+    return this.begin(shape, name, node, place);
   }
 
-  private read({ path, cardinality, value }: Property, node: Term, fail: Fail): unknown {
-    const terms = follow(this.dataset, path, [node], false);
+  private fill(entry: Entry): void {
+    for (const property of entry.shape.properties)
+      entry.object[property.name] = this.read(property, { entry, path: [property.name] });
+  }
+
+  private fail({ entry, path }: Place, reason: string): never {
+    const { $node: node, $shape: shape } = entry.object;
+    throw new Failure(entry, { path, flaw: { node, shape, reason } });
+  }
+
+  private read({ path, cardinality, value }: Property, place: Place): unknown {
+    const terms = follow(this.dataset, path, [place.entry.object.$node], false);
     const expect = (min: number, max: number) => {
       if (terms.length < min || terms.length > max)
-        fail(`expected ${describeCount(min, max)}, found ${terms.length}`);
+        this.fail(place, `expected ${describeCount(min, max)}, found ${terms.length}`);
     };
-    const values = () => terms.map((term) => this.convert(term, value, fail));
+    const values = () => terms.map((term) => this.convert(term, value, place));
     switch (cardinality.kind) {
       case "one":
         expect(1, 1);
@@ -276,7 +339,8 @@ class Mapping {
     }
   }
 
-  private convert(term: Term, type: ValueType, fail: Fail): unknown {
+  private convert(term: Term, type: ValueType, place: Place): unknown {
+    const fail: Fail = (reason) => this.fail(place, reason);
     const mismatch = () => fail(`${describeTerm(term)} is not ${this.expected(type)}`);
     switch (type.kind) {
       case "literal":
@@ -287,7 +351,7 @@ class Mapping {
         return term.value;
       case "iriOnly":
         if (term.termType !== "NamedNode") return fail(`${describeTerm(term)} is not an IRI`);
-        return this.convert(term, type.value, fail);
+        return this.convert(term, type.value, place);
       case "term":
         return term;
       case "enum": {
@@ -300,10 +364,10 @@ class Mapping {
       }
       case "shape":
         if (!isNode(term)) return mismatch();
-        return this.object(shapeNamed(this.model, type.name), type.name, term);
+        return this.object(shapeNamed(this.model, type.name), type.name, term, place);
       case "inline":
         if (!isNode(term)) return mismatch();
-        return this.object(type.shape, null, term);
+        return this.object(type.shape, null, term, place);
       case "undescribed":
         // Nothing says what the value should be, so no term fits.
         return mismatch();
@@ -321,9 +385,12 @@ class Mapping {
           )
             return fail(`${describeTerm(term)} is not a well-formed RDF list`);
           cells.add(termKey(cell));
-          this.path.push(members.length);
-          members.push(this.convert(first, type.member, fail));
-          this.path.pop();
+          members.push(
+            this.convert(first, type.member, {
+              entry: place.entry,
+              path: [...place.path, members.length],
+            }),
+          );
           cell = rest;
         }
         return members;
@@ -331,7 +398,7 @@ class Mapping {
       case "union": {
         const member = type.members.find((candidate) => this.accepts(term, candidate));
         if (!member) return mismatch();
-        return this.convert(term, member, fail);
+        return this.convert(term, member, place);
       }
     }
   }

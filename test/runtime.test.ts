@@ -212,6 +212,68 @@ test("an object that was left unfinished when its root failed is not used again"
   );
 });
 
+test("a node that cannot be mapped is read once, and fails each root that leads to it", () => {
+  // ex:x is a part of two widgets. Its parts-of lead back to them before its steps fail it.
+  const store = data(`
+    ex:a a ex:Widget ; ex:label "A" ; ex:status "final" ; ex:part ex:x ; ex:maker ex:ada .
+    ex:b a ex:Widget ; ex:label "B" ; ex:status "final" ; ex:part ex:x .
+    ex:c a ex:Widget ; ex:label "C" ; ex:status "final" ; ex:maker ex:ada .
+    ex:d a ex:Widget ; ex:label "D" ; ex:status "final" ; ex:part ex:b .
+    ex:x ex:label "X" ; ex:status "final" ; ex:steps ex:none .
+    ex:ada a ex:Maker ; ex:name "Ada" .`);
+  let labelsOfX = 0;
+  const counting = Object.create(store) as Store;
+  counting.match = (subject, predicate, ...rest) => {
+    if (subject?.value === `${EX}x` && predicate?.value === `${EX}label`) labelsOfX++;
+    return store.match(subject, predicate, ...rest);
+  };
+
+  const { values, errors } = WidgetShape.safeAll(counting);
+  // The widget that shares only the maker is mapped.
+  assert.deepEqual(
+    values.map((each: any) => [each.label, each.maker.fullName]),
+    [["C", "Ada"]],
+  );
+  assert.deepEqual(errors.map(({ root, node, path }) => [root.value, node.value, path]).sort(), [
+    [`${EX}a`, `${EX}x`, ["part", "steps"]],
+    [`${EX}b`, `${EX}x`, ["part", "steps"]],
+    [`${EX}d`, `${EX}x`, ["part", "part", "steps"]],
+  ]);
+  assert.equal(labelsOfX, 1);
+
+  // Nothing is kept between calls.
+  store.removeQuads(store.getQuads(`${EX}x`, `${EX}steps`, null, null));
+  const repaired = WidgetShape.safeAll(store);
+  assert.deepEqual(repaired.errors, []);
+  assert.deepEqual(repaired.values.map((each: any) => each.label).sort(), ["A", "B", "C", "D"]);
+});
+
+test("the depth of the data is not limited by the stack", () => {
+  const chainParsed = parseTurtle(`
+    @prefix sh: <http://www.w3.org/ns/shacl#> . @prefix ex: <${EX}> . @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:Link a sh:NodeShape ; sh:targetClass ex:LinkClass ;
+      sh:property [ sh:path ex:next ; sh:node ex:Link ] ;
+      sh:property [ sh:path ex:label ; sh:datatype xsd:string ; sh:maxCount 1 ] .`);
+  assert.ok(chainParsed.ok);
+  const { Link } = instantiate(buildModel(chainParsed.turtle));
+  assert.ok(Link);
+  const length = 5000;
+  const chain = Array.from(
+    { length },
+    (_, i) => `ex:n${i} a ex:LinkClass ; ex:next ex:n${i + 1} .`,
+  ).join("\n");
+
+  const { values, errors } = Link.safeAll(data(`${chain} ex:n${length} ex:label "end" .`));
+  assert.equal(errors.length, 0);
+  assert.equal(values.length, length);
+  assert.equal((values[0] as any).next[0], values[1]);
+
+  const broken = Link.safeFrom(data(`${chain} ex:n${length} ex:label 1 .`), `${EX}n0`);
+  assert.ok(!broken.success);
+  assert.equal(broken.errors[0].node.value, `${EX}n${length}`);
+  assert.deepEqual(broken.errors[0].path, [...Array.from({ length }, () => "next"), "label"]);
+});
+
 test("an exception that is not about the data is not caught", () => {
   const broken = {
     ...data(""),

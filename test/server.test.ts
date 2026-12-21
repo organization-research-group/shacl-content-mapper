@@ -3,6 +3,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { PREFIXES } from "./helpers.ts";
+import { rpcClient } from "./rpc.ts";
 
 test("speaks the content mapper protocol over stdio", async (t) => {
   const child = spawn(
@@ -14,30 +16,7 @@ test("speaks the content mapper protocol over stdio", async (t) => {
   );
   t.after(() => void child.kill());
 
-  let buffer = Buffer.alloc(0);
-  const waiting: ((message: any) => void)[] = [];
-  child.stdout.on("data", (chunk: Buffer) => {
-    buffer = Buffer.concat([buffer, chunk]);
-    for (;;) {
-      const headerEnd = buffer.indexOf("\r\n\r\n");
-      if (headerEnd === -1) return;
-      const length = Number(
-        /Content-Length: (\d+)/.exec(buffer.subarray(0, headerEnd).toString())![1],
-      );
-      if (buffer.length < headerEnd + 4 + length) return;
-      waiting.shift()?.(
-        JSON.parse(buffer.subarray(headerEnd + 4, headerEnd + 4 + length).toString("utf8")),
-      );
-      buffer = buffer.subarray(headerEnd + 4 + length);
-    }
-  });
-  let nextId = 1;
-  const request = (method: string, params: unknown) => {
-    const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: nextId++, method, params }));
-    child.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
-    child.stdin.write(body);
-    return new Promise<any>((resolve) => waiting.push(resolve));
-  };
+  const { request } = rpcClient(child);
 
   const initialized = await request("initialize", { positionEncodings: ["utf-8", "utf-16"] });
   assert.deepEqual(initialized.result, { positionEncoding: "utf-16", diagnosticSource: "shacl" });
@@ -52,7 +31,7 @@ test("speaks the content mapper protocol over stdio", async (t) => {
   const transformed = await request("transform", {
     fileName: "/project/x.shapes.ttl",
     projectHandle: "p1",
-    content: `@prefix sh: <http://www.w3.org/ns/shacl#> .\n<http://example.org/ThingShape> a sh:NodeShape .\n`,
+    content: `${PREFIXES}ex:ThingShape a sh:NodeShape .\n`,
   });
   assert.equal(transformed.result.extension, ".ts");
   assert.match(transformed.result.text, /export interface ThingShape \{/);

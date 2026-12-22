@@ -57,7 +57,7 @@ A title can map to a string even if it fails a pattern. Conversely, a
 publisher can satisfy a union member's constraints yet lack the `rdf:type`
 the mapper uses to select that member. See [coverage](docs/coverage.md)
 for supported constraints and limitations. The [plan](docs/plan.md)
-describes the upcoming ORG website migration.
+describes the upcoming ORG website experiment.
 
 ## Run it
 

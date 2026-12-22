@@ -150,4 +150,4 @@ to choose a representation without testing full conformance.
 - [x] JSON stops at cycles and shortens named nodes when their shape repeats. See the [serialization rules](../README.md#shapes)
 - [ ] Serialization of arbitrarily deep blank-node chains. `toJSON` recurses and dense graphs of blank nodes can produce large output
 
-The [ORG website migration](plan.md#phase-2-org-website-migration) is next.
+The [ORG website experiment](plan.md#phase-2-org-website-experiment) is next.

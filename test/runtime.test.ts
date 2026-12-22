@@ -659,7 +659,7 @@ test("union members that are shapes are told apart by target class", () => {
   assert.deepEqual(held.sort(), ["Book", "Box"]);
   assert.throws(
     () => (Shelf.from(store, `${EX}odd`) as any).holds,
-    /is not a node for Book .*, or a node for Box/,
+    /<.*untyped> is not any of Book, Box, and has no type$/,
   );
 });
 
@@ -707,11 +707,11 @@ test("a named union maps a node as the member that claims it, and loads its own 
   assert.throws(() => Reading.all(store), ShapeError);
   assert.throws(
     () => Reading.from(store, `${EX}odd`),
-    /^ShapeError: Reading of <.*odd>: <.*odd> is not a node for Book /,
+    /^ShapeError: Reading of <.*odd>: <.*odd> is not any of Book, Part, and its type is <.*Read>$/,
   );
   assert.throws(
     () => Reading.from(store, `${EX}into`),
-    /^ShapeError: Chapter\.in of <.*into>: <.*odd> is not a node for Book /,
+    /^ShapeError: Chapter\.in of <.*into>: <.*odd> is not any of Book, Part, and its type is /,
   );
   assert.deepEqual([Reading.name, Reading.targetClasses], ["Reading", [`${EX}Read`]]);
 });
@@ -815,7 +815,7 @@ test("an instance of a subclass is a target, and in a union the shape of its own
   for (const node of ["other", "loop", "spelt"])
     assert.throws(
       () => chosen(node),
-      /Box\.holds of <.*b>: <.*> is not a node for Part \(an instance of <.*PartClass>\), or a node for Gear/,
+      /Box\.holds of <.*b>: <.*> is not any of Part, Gear, and its type is /,
     );
 });
 
@@ -882,7 +882,7 @@ test("a value of a class with no one shape is the node: an IRI as a string, a bl
   for (const value of ["ex:ada", "[]", `"Ada"`, "[ a ex:Other ]"])
     assert.throws(
       () => thing(`ex:owner ${value}`),
-      /Thing\.owner of <.*t>: \S+ is not an instance of <.*Agent>$/,
+      /Thing\.owner of <.*t>: \S+ is not an instance of <.*Agent>/,
       value,
     );
   assert.equal(thing(`ex:named ex:ada ${ada}`).named, `${EX}ada`);
@@ -927,7 +927,7 @@ test("sh:nodeKind beside sh:node or sh:or rejects a term of another kind", () =>
   assert.throws(() => book("blankPublisher"), /Book\.publisher of .*: _:\S+ is not an IRI$/);
   assert.throws(
     () => book("blankAbout"),
-    /is not an IRI that is a node for Person .*, or a node for Press/,
+    /is not any of an IRI that is a node for Person .*, Press, and its type is <.*PersonClass>$/,
   );
   assert.deepEqual(shapeNames(book("blankReviewer").reviewer), ["Person"]);
   assert.deepEqual(shapeNames(book("blankReviewer").ghost), ["Person"]);
@@ -1088,17 +1088,20 @@ test("sh:class on a shape is checked of every node it describes, and of the one 
   assert.ok(Person.safeFrom(store, `${EX}poet`).success);
   assert.deepEqual(failure(Book, "press"), [
     [],
-    `Book of <${EX}press>: <${EX}press> is not an instance of <${EX}BookClass>`,
+    `Book of <${EX}press>: <${EX}press> is not an instance of <${EX}BookClass>, and its type is <${EX}Press>`,
   ]);
   // One that nothing is said of is told by its class, before the name it does not have.
   assert.deepEqual(failure(Book, "byNobody"), [
     ["author"],
-    `Person of <${EX}nobody>: <${EX}nobody> is not an instance of <${EX}PersonClass> and <${EX}Agent> (author of <${EX}byNobody>)`,
+    `Person of <${EX}nobody>: <${EX}nobody> is not an instance of <${EX}PersonClass> and <${EX}Agent>, and has no type (author of <${EX}byNobody>)`,
   ]);
-  assert.match(String(failure(Book, "plain")[1]), /^\(anonymous shape\) of _:\S+: .* <.*Image> /);
+  assert.match(
+    String(failure(Book, "plain")[1]),
+    /^\(anonymous shape\) of _:\S+: .* <.*Image>, and has no type /,
+  );
   assert.deepEqual(failure(Person, "half"), [
     [],
-    `Person of <${EX}half>: <${EX}half> is not an instance of <${EX}Agent>`,
+    `Person of <${EX}half>: <${EX}half> is not an instance of <${EX}Agent>, and its type is <${EX}PersonClass>`,
   ]);
 });
 
@@ -1128,7 +1131,7 @@ test("a union is chosen from by sh:class, and by target class where a shape has 
   // The class on the union itself is asked for too.
   assert.throws(
     () => Any.from(store, `${EX}noThing`),
-    /^ShapeError: Any of <.*noThing>: <.*noThing> is not an instance of <.*Thing>$/,
+    /^ShapeError: Any of <.*noThing>: <.*noThing> is not an instance of <.*Thing>, and its type is <.*A>$/,
   );
   const is = (node: string) => (Either.from(store, EX + node) as any).is;
   assert.equal(is("x").$shape, "One");

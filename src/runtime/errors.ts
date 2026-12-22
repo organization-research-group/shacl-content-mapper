@@ -145,7 +145,7 @@ export function expected(model: Model, type: ValueType): string {
     case "list":
       return `an RDF list of ${expected(model, type.member)}`;
     case "union":
-      return type.members.map((member) => expected(model, member)).join(", or ");
+      return anyOf(model, type.members);
     case "shape":
     case "inline": {
       const { union, shape, name } = shapeOf(model, type);
@@ -155,4 +155,15 @@ export function expected(model: Model, type: ValueType): string {
     case "undescribed":
       return `a node for <${type.iri}>, which the shapes file does not describe`;
   }
+}
+
+/** The members of a union: a shape by its name alone, since there may be many. */
+const anyOf = (model: Model, members: readonly ValueType[]) =>
+  `any of ${members.map((member) => (member.kind === "shape" ? member.name : expected(model, member))).join(", ")}`;
+
+/** What a node is, after what it is not: `, and its type is <A>`. The types of a literal are no help. */
+export function describeTypes(term: Term, types: readonly Term[]): string {
+  if (term.termType === "Literal") return "";
+  if (types.length === 0) return ", and has no type";
+  return `, and its type is ${types.map(describeTerm).join(" and ")}`;
 }

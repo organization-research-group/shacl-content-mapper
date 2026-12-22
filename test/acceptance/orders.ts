@@ -69,7 +69,10 @@ test("an instance of a class that no shape targets is an IRI or a blank node", (
   const blank = customer("[ a ex:Customer ]");
   assert.ok(typeof blank === "object");
   assert.equal(blank.termType, "BlankNode");
-  assert.throws(() => customer("ex:ada"), /<.*ada> is not an instance of <.*Customer>$/);
+  assert.throws(
+    () => customer("ex:ada"),
+    /<.*ada> is not an instance of <.*Customer>, and has no type$/,
+  );
 });
 
 test("sh:class on a shape is asked of a node that is given, which need not be a target", () => {

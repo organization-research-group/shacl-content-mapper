@@ -24,12 +24,13 @@ import {
   describeInstance,
   describeKinds,
   describeTerm,
+  describeTypes,
   expected,
   shapeError,
 } from "./errors.ts";
 import type { Fail, Failed, PathSegment, Result } from "./errors.ts";
 import { literalValue } from "./literals.ts";
-import { follow, isNode, isOfKind, listMembers, sameTerm, termKey } from "./paths.ts";
+import { TYPE, follow, isNode, isOfKind, listMembers, sameTerm, termKey } from "./paths.ts";
 import { missing } from "./classes.ts";
 import { choose } from "./unions.ts";
 
@@ -182,7 +183,7 @@ export class Mapping {
   private fill(entry: Entry): void {
     const lacking = missing(this.dataset, entry.object.$node, entry.shape.classes);
     if (lacking.length > 0)
-      this.fail({ entry, path: [] }, notInstance(entry.object.$node, lacking));
+      this.fail({ entry, path: [] }, this.isNot(entry.object.$node, describeInstance(lacking)));
     for (const property of entry.shape.properties)
       entry.object[property.name] = this.read(property, { entry, path: [property.name] });
     // Roots share objects, so no caller may change what another one sees.
@@ -192,6 +193,12 @@ export class Mapping {
   private fail({ entry, path }: Place, reason: string): never {
     const { $node: node, $shape: shape } = entry.object;
     throw new Failure(entry, { path, flaw: { node, shape, reason } });
+  }
+
+  /** That a term is not what it should be, where its type is what tells. */
+  private isNot(term: Term, what: string): string {
+    const types = isNode(term) ? follow(this.dataset, TYPE, [term]) : [];
+    return `${describeTerm(term)} is not ${what}${describeTypes(term, types)}`;
   }
 
   private read({ path, cardinality, value }: Property, place: Place): unknown {
@@ -228,7 +235,7 @@ export class Mapping {
         return this.convert(term, type.value, place);
       case "instance": {
         const lacking = missing(this.dataset, term, type.classes);
-        if (lacking.length > 0) return fail(notInstance(term, lacking));
+        if (lacking.length > 0) return fail(this.isNot(term, describeInstance(lacking)));
         return this.convert(term, type.value, place);
       }
       case "term":
@@ -267,15 +274,12 @@ export class Mapping {
       case "union": {
         // The choice is not gone back on: a value that then does not fit the member fails.
         const chosen = choose(this.model, this.dataset, term, type.members);
-        if (!chosen) return mismatch();
+        if (!chosen) return fail(this.isNot(term, expected(this.model, type)));
         return this.convert(term, chosen.member, place);
       }
     }
   }
 }
-
-const notInstance = (term: Term, classes: readonly string[]) =>
-  `${describeTerm(term)} is not ${describeInstance(classes)}`;
 
 /** Stops the mapping unless what was found is within the bounds. `of` names what was counted. */
 function checkCount(found: number, bounds: Bounds, of: string, fail: Fail): void {

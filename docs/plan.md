@@ -10,8 +10,10 @@ Whole-graph validation and SHACL-SPARQL stay outside the library.
 See the [README comparison](../README.md#mapping-and-shacl-validation)
 and [current coverage](coverage.md).
 
-**Next up is the [ORG website experiment](#phase-2-org-website-experiment).**
-The mapping work and the compiler and runtime reorganization are complete.
+The mapping work, the compiler and runtime reorganization and the
+[ORG website experiment](#phase-2-org-website-experiment-complete) are complete.
+**Next up** is what the experiment found missing: a name for a union, `sh:class`
+wherever it is written, and errors that say what a node is.
 
 ## Phase 1. Mapping and types (complete)
 
@@ -114,13 +116,12 @@ triples. The server negotiates position encodings and distinguishes
 invalid requests from transform failures. The [coverage notes](coverage.md#mapper-and-tooling)
 track remaining limits.
 
-## Phase 2. ORG website experiment
+## Phase 2. ORG website experiment (complete)
 
 Use the [ORG website](https://github.com/organization-research-group/org_website)
 to test whether one SHACL file can serve both validation and the TypeScript
-objects its renderers need. Compare a small typed
-implementation with the existing JavaScript on a local branch. The site's build
-and data stay as they are, and a full migration is a later decision.
+objects its renderers need. It can. A small typed implementation gave the same
+output as the site's JavaScript.
 
 ## Phase 3. Files, configuration and tooling
 

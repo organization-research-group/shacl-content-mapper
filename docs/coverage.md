@@ -37,7 +37,9 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 
 A list is recognised by a nested property shape whose path is
 `( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`, which types the members. It
-is read cell by cell, so order and duplicates are kept.
+is read cell by cell, so order and duplicates are kept. A list that is not
+well formed fails the root. SHACL accepts one, unless a shape for lists is
+stated as well, since a path only yields the values it reaches.
 
 A path yields each reachable node once. A path that is not a single
 predicate has no obvious name, so its property shape needs `sh:name`;
@@ -116,6 +118,18 @@ to choose a representation without testing full conformance.
   `sh:hasValue`. The mapper currently derives no type from `sh:hasValue`.
 - **Reporting (§2).** `sh:severity` and `sh:message`.
 
+### Where the two differ
+
+On the graph of the ORG website, the mapper and [Jena](https://jena.apache.org/)
+agreed on all 2,534 pairs of a shape and a target. They differ on these changes to it:
+
+| Change                                           | Jena    | Mapper                        |
+| ------------------------------------------------ | ------- | ----------------------------- |
+| A list that forks, or is not a list              | Passes  | Rejects, as not well formed   |
+| A value of a union, with no triples of its own   | Passes  | Rejects, as outside the union |
+| A predicate that a closed shape does not declare | Rejects | Maps                          |
+| Two properties that `sh:equals` says are equal   | Rejects | Maps                          |
+
 ## Beyond SHACL Core
 
 - SHACL-SPARQL (`sh:sparql`, custom constraint components) is out of scope.
@@ -149,5 +163,3 @@ to choose a representation without testing full conformance.
 - [x] `from()` and `all()` throw on the first failure. `safeFrom()` returns a nonempty error tuple on failure and `safeAll()` returns one error per failed root alongside successful values
 - [x] JSON stops at cycles and shortens named nodes when their shape repeats. See the [serialization rules](../README.md#shapes)
 - [ ] Serialization of arbitrarily deep blank-node chains. `toJSON` recurses and dense graphs of blank nodes can produce large output
-
-The [ORG website experiment](plan.md#phase-2-org-website-experiment) is next.

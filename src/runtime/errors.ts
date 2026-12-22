@@ -134,7 +134,8 @@ export function expected(model: Model, type: ValueType): string {
       return type.members.map((member) => expected(model, member)).join(", or ");
     case "shape":
     case "inline": {
-      const { shape, name } = shapeOf(model, type);
+      const { union, shape, name } = shapeOf(model, type);
+      if (union) return expected(model, union.value);
       return `a node for ${name ?? "an anonymous shape"}${describeTargets(shape)}`;
     }
     case "undescribed":

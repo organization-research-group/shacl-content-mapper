@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { Parser, Store } from "n3";
-import type { Model } from "../src/ir.ts";
+import type { Model, ObjectShape, ShapeName } from "../src/ir.ts";
 import { buildModel } from "../src/compile/shacl.ts";
 import { instantiate, type Shape } from "../src/runtime.ts";
 import { parseTurtle, type ParsedTurtle } from "../src/compile/turtle.ts";
@@ -34,6 +34,13 @@ export function parse(source: string): ParsedTurtle {
 
 /** The model of the shapes in a snippet. */
 export const model = (body: string): Model => buildModel(parse(PREFIXES + body));
+
+/** The shape of that name in a model, which has to be one with properties. */
+export function objectShape(shapes: Model["shapes"], name: string): ObjectShape {
+  const shape = shapes[name as ShapeName];
+  assert.ok(shape?.kind === "object", `${name} is not a shape with properties`);
+  return shape;
+}
 
 /** The shape objects of the shapes in a snippet, by exported name. */
 export const shapes = (body: string): Record<string, Shape<unknown>> => instantiate(model(body));

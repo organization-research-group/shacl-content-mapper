@@ -2,7 +2,7 @@
 // methods of each, and which nodes `all` and `safeAll` map.
 
 import type { DatasetCore, Term } from "@rdfjs/types";
-import type { Model, Shape as ShapeModel } from "../ir.ts";
+import type { Model, NamedShape } from "../ir.ts";
 import type { MappingResult, Result } from "./errors.ts";
 import { Mapping } from "./mapping.ts";
 import { CLASSES, follow, namedNode } from "./paths.ts";
@@ -60,6 +60,6 @@ function orThrow<T>(result: Result<T>): T {
 }
 
 /** The instances of the shape's target classes, subclasses included, once each. */
-function targets(shape: ShapeModel, dataset: DatasetCore): Term[] {
+function targets(shape: NamedShape, dataset: DatasetCore): Term[] {
   return follow(dataset, CLASSES, shape.targetClasses.map(namedNode), true);
 }

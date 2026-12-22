@@ -6,12 +6,12 @@ import type { Property, ShapeName, ValueType } from "../src/ir.ts";
 import { SchemaError } from "../src/compile/declarations.ts";
 import { buildModel } from "../src/compile/shacl.ts";
 import type { ParsedTurtle } from "../src/compile/turtle.ts";
-import { EX, model, parse, PREFIXES } from "./helpers.ts";
+import { EX, model, objectShape, parse, PREFIXES } from "./helpers.ts";
 
 const small = buildModel(
   parse(readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8")),
 );
-const widget = small.shapes["WidgetShape" as ShapeName];
+const widget = objectShape(small.shapes, "WidgetShape");
 assert.ok(widget);
 const property = (name: string): Property => {
   const found = widget.properties.find((candidate) => candidate.name === name);
@@ -37,7 +37,7 @@ test("a count is a non-negative integer, and anything else in its place is refus
       sh:property [ sh:path ex:p ; ${counts} ; sh:property [ ${members} ; ${list} ] ] .`;
   const property = (counts: string, list: string) => {
     const [only] =
-      buildModel(parse(source(counts, list))).shapes["S" as ShapeName]?.properties ?? [];
+      objectShape(buildModel(parse(source(counts, list))).shapes, "S").properties ?? [];
     assert.ok(only?.value.kind === "list");
     return [only.cardinality, { min: only.value.min, max: only.value.max }];
   };
@@ -78,9 +78,12 @@ test("a count is a non-negative integer, and anything else in its place is refus
       }
   // A count that nothing reads is not looked at: this property shape is left out.
   assert.deepEqual(
-    model(
-      `ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:deactivated true ; sh:minCount "x" ] .`,
-    ).shapes["S" as ShapeName]?.properties,
+    objectShape(
+      model(
+        `ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:deactivated true ; sh:minCount "x" ] .`,
+      ).shapes,
+      "S",
+    ).properties,
     [],
   );
 });
@@ -117,8 +120,8 @@ test("a count has one value, and two are refused whichever is written first", ()
     "2",
   ]);
   // One value written twice is one triple, and a minimum beside a maximum is one of each.
-  const [twice] = buildModel(parse(source("sh:minCount 1, 1 ; sh:maxCount 1 ; sh:maxCount 1")))
-    .shapes["S" as ShapeName]!.properties;
+  const { shapes } = buildModel(parse(source("sh:minCount 1, 1 ; sh:maxCount 1 ; sh:maxCount 1")));
+  const [twice] = objectShape(shapes, "S").properties;
   assert.deepEqual(twice?.cardinality, { kind: "one" });
 });
 
@@ -219,7 +222,7 @@ test("shapes are referenced by name, or embedded when they are blank nodes", () 
 });
 
 test("names come from sh:name, and from the path when sh:name collides", () => {
-  assert.equal(small.shapes["MakerShape" as ShapeName]?.properties[0]?.name, "fullName");
+  assert.equal(objectShape(small.shapes, "MakerShape").properties[0]?.name, "fullName");
   assert.deepEqual(
     widget.properties.map((p) => p.name),
     [
@@ -242,7 +245,7 @@ test("names come from sh:name, and from the path when sh:name collides", () => {
 
 test("properties with the same local name are named by the predicate as written", () => {
   assert.deepEqual(
-    small.shapes["MakerShape" as ShapeName]?.properties.map((p) => p.name),
+    objectShape(small.shapes, "MakerShape").properties.map((p) => p.name),
     ["fullName", "ex:alias", "alt:alias", "http://example.org/other/alias"],
   );
 
@@ -251,7 +254,7 @@ test("properties with the same local name are named by the predicate as written"
     const { shapes } = model(`
       @prefix dc: <http://purl.org/dc/terms/> . @prefix schema: <http://schema.org/> .
       ex:S a sh:NodeShape ; sh:property ${propertyShapes} .`);
-    return shapes["S" as ShapeName]?.properties.map((p) => [
+    return objectShape(shapes, "S").properties.map((p) => [
       p.name,
       p.path.kind === "predicate" && p.path.iri,
     ]);
@@ -304,7 +307,7 @@ test("a property cannot be named toJSON, which the runtime defines", () => {
   const { shapes } = model(`
     ex:S a sh:NodeShape ; sh:property [ sh:path ex:toJSON ] .`);
   assert.deepEqual(
-    shapes["S" as ShapeName]?.properties.map((p) => p.name),
+    objectShape(shapes, "S").properties.map((p) => p.name),
     ["toJSON2"],
   );
 });
@@ -324,7 +327,7 @@ test("a constraint that did not decide the value type is recorded", () => {
       sh:property [ sh:path ex:c ; sh:node ex:S ; sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ] ] ;
       sh:property [ sh:path ex:d ; sh:node ex:S ; sh:nodeKind sh:IRI ] ;
       sh:property [ sh:path ex:e ; sh:class ex:C ] .`);
-  const untyped = shapes["S" as ShapeName]?.properties.map((each) => [
+  const untyped = objectShape(shapes, "S").properties.map((each) => [
     each.value.kind,
     each.untyped,
   ]);
@@ -346,7 +349,7 @@ test("constraints left out are recorded wherever they are written", () => {
       sh:property [ sh:path ex:d ;
         sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:node ex:S ; sh:pattern "x" ] ] .
     ex:T a sh:NodeShape ; sh:property [ sh:path ex:e ; sh:pattern "x" ] .`);
-  const properties = shapes["S" as ShapeName]?.properties ?? [];
+  const properties = objectShape(shapes, "S").properties ?? [];
   assert.deepEqual(
     properties.map((each) => [each.value.kind, each.untyped]),
     [
@@ -388,7 +391,7 @@ test("nested properties make an inline shape when nothing else decides the type"
       sh:property [ sh:path ex:d ; sh:property [ sh:path ex:x ] ,
         [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:datatype xsd:string ] ] ;
       sh:property [ sh:path ex:e ; sh:property [ sh:path ex:x ; sh:deactivated true ] ] .`);
-  const [a, ...rest] = shapes["S" as ShapeName]?.properties ?? [];
+  const [a, ...rest] = objectShape(shapes, "S").properties ?? [];
   assert.ok(a?.value.kind === "inline");
   assert.deepEqual(a.untyped, []);
   assert.deepEqual(
@@ -420,7 +423,7 @@ test("what is not read at each level is recorded: a node kind SHACL does not hav
         sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:name "step" ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 3 ] ] ;
       sh:property [ sh:path ex:d ; sh:or ( [ sh:datatype xsd:string ; sh:minCount 2 ; sh:nodeKind sh:Literal ] ex:S ) ] .`);
   assert.deepEqual(
-    shapes["S" as ShapeName]?.properties.map((each) => [each.value.kind, each.untyped]),
+    objectShape(shapes, "S").properties.map((each) => [each.value.kind, each.untyped]),
     [
       ["term", ["sh:nodeKind"]],
       ["nodeKind", []],
@@ -429,7 +432,7 @@ test("what is not read at each level is recorded: a node kind SHACL does not hav
     ],
   );
   // The counts on the members of a list are the list's own.
-  const list = shapes["S" as ShapeName]?.properties[2]?.value;
+  const list = objectShape(shapes, "S").properties[2]?.value;
   assert.ok(list?.kind === "list");
   assert.deepEqual([list.min, list.max], [1, 3]);
 });
@@ -447,7 +450,7 @@ test("a deactivated property shape is left out, also where it would make a value
     as: "string",
   };
   assert.deepEqual(
-    shapes["S" as ShapeName]?.properties.map((each) => [each.name, each.value, each.untyped]),
+    objectShape(shapes, "S").properties.map((each) => [each.name, each.value, each.untyped]),
     [
       ["a", string, []],
       ["c", { kind: "list", member: string, min: 0, max: null }, []],
@@ -466,7 +469,7 @@ test("sh:nodeKind alone says which terms a value may be", () => {
   ];
   const { shapes } = model(`
     ex:S a sh:NodeShape ; sh:property ${kinds.map((kind) => `[ sh:path ex:${kind} ; sh:nodeKind sh:${kind} ]`)} .`);
-  const properties = shapes["S" as ShapeName]?.properties ?? [];
+  const properties = objectShape(shapes, "S").properties ?? [];
   assert.deepEqual(
     properties.map((each) => each.value),
     [
@@ -495,7 +498,7 @@ test("sh:class is the one shape that targets the class, and otherwise a node of 
       sh:property [ sh:path ex:neither ; sh:class ex:None ; sh:nodeKind sh:Literal ] .
     ex:T a sh:NodeShape ; sh:targetClass ex:Two .`);
   assert.deepEqual(
-    shapes["S" as ShapeName]?.properties.map((each) => [each.name, each.value, each.untyped]),
+    objectShape(shapes, "S").properties.map((each) => [each.name, each.value, each.untyped]),
     [
       ["one", { kind: "shape", name: "S" }, []],
       ["none", { kind: "nodeKind", of: ["NamedNode", "BlankNode"] }, []],
@@ -519,12 +522,12 @@ test("a shape that is also a class targets itself, for sh:class as for its own i
       sh:property [ sh:path ex:member ; sh:class ex:Person ] ;
       sh:property [ sh:path ex:within ; sh:class ex:Group ] ;
       sh:property [ sh:path ex:at ; sh:class ex:Place ] .`);
-  const targets = (name: string) => shapes[name as ShapeName]?.targetClasses;
+  const targets = (name: string) => objectShape(shapes, name).targetClasses;
   assert.deepEqual(targets("Person"), ["http://example.org/Person"]);
   assert.deepEqual(targets("Group"), ["http://example.org/Group"]);
   assert.deepEqual(Object.keys(shapes), ["Person", "Group", "Team"]);
   assert.deepEqual(
-    shapes["Team" as ShapeName]?.properties.map((each) => each.value),
+    objectShape(shapes, "Team").properties.map((each) => each.value),
     [
       { kind: "shape", name: "Person" },
       { kind: "shape", name: "Group" },
@@ -539,11 +542,9 @@ test("a class is an IRI, so a literal that spells one names no class", () => {
     ex:Team a sh:NodeShape ;
       sh:property [ sh:path ex:member ; sh:class ex:PersonClass ] ;
       sh:property [ sh:path ex:guest ; sh:class "http://example.org/PersonClass" ] .`);
-  assert.deepEqual(shapes["Person" as ShapeName]?.targetClasses, [
-    "http://example.org/PersonClass",
-  ]);
+  assert.deepEqual(objectShape(shapes, "Person").targetClasses, ["http://example.org/PersonClass"]);
   assert.deepEqual(
-    shapes["Team" as ShapeName]?.properties.map((each) => each.value.kind),
+    objectShape(shapes, "Team").properties.map((each) => each.value.kind),
     ["shape", "nodeKind"],
   );
 });
@@ -558,7 +559,7 @@ test("sh:nodeKind beside another constraint is kept with it", () => {
     ex:T a sh:NodeShape .`);
   const s = { kind: "shape", name: "S" };
   assert.deepEqual(
-    shapes["S" as ShapeName]?.properties.map((each) => each.value),
+    objectShape(shapes, "S").properties.map((each) => each.value),
     [
       { kind: "only", of: ["NamedNode"], value: s },
       {
@@ -584,7 +585,7 @@ test("a reference to a named shape that the file does not describe is not a shap
     ex:Labelled <http://www.w3.org/2000/01/rdf-schema#label> "Only a label" .`;
   // Offsets into the source are checked, so it is parsed as written.
   const { shapes } = buildModel(parse(source));
-  const [a, b, c, d] = shapes["S" as ShapeName]?.properties.map((each) => each.value) ?? [];
+  const [a, b, c, d] = objectShape(shapes, "S").properties.map((each) => each.value);
   const written = (value: ValueType | undefined) =>
     value?.kind === "undescribed" &&
     value.source &&
@@ -623,9 +624,9 @@ test("every form of property path is parsed", () => {
       sh:property [ sh:name "a" ; sh:path [ sh:alternativePath ( ex:x [ sh:inversePath ex:y ] ) ] ] ;
       sh:property [ sh:name "b" ; sh:path ( [ sh:zeroOrMorePath ex:x ] [ sh:oneOrMorePath ex:y ] [ sh:zeroOrOnePath ex:z ] ) ] ;
       sh:property [ sh:name "c" ; sh:path [ ex:notAPath ex:x ] ] .`);
-  const s = shapes["S" as ShapeName];
+  const s = objectShape(shapes, "S");
   assert.deepEqual(
-    s?.properties.map((each) => each.path),
+    s.properties.map((each) => each.path),
     [
       { kind: "alternative", paths: [p("x"), { kind: "inverse", path: p("y") }] },
       {
@@ -638,12 +639,12 @@ test("every form of property path is parsed", () => {
       },
     ],
   );
-  assert.deepEqual(s?.skipped, ["anonymous property shape: no usable sh:path"]);
+  assert.deepEqual(s.skipped, ["anonymous property shape: no usable sh:path"]);
 });
 
 test("an RDF list in the shapes is read to its end, and one that loops is read once round", () => {
   const values = (turtle: ParsedTurtle) =>
-    buildModel(turtle).shapes["S" as ShapeName]?.properties.map(
+    objectShape(buildModel(turtle).shapes, "S").properties.map(
       (each) => each.value.kind === "enum" && each.value.values.map((value) => value.value),
     );
   const looped = parse(`${PREFIXES}
@@ -673,7 +674,7 @@ test("a blank-node shape that refers to itself falls back to a term", () => {
   const { shapes } = model(`
     ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:node _:loop ] .
     _:loop sh:property [ sh:path ex:q ; sh:node _:loop ] .`);
-  const [p] = shapes["S" as ShapeName]?.properties ?? [];
+  const [p] = objectShape(shapes, "S").properties ?? [];
   assert.ok(p?.value.kind === "inline");
   assert.deepEqual(p.value.shape.properties[0]?.value, { kind: "term" });
   assert.deepEqual(p.value.shape.properties[0]?.untyped, ["a constraint that refers to itself"]);
@@ -684,21 +685,28 @@ test("a property shape that two shapes share leads back to a named shape in whic
   const a = "ex:A a sh:NodeShape ; sh:property ex:Friend .";
   const b = "ex:B a sh:NodeShape ; sh:property ex:Friend .";
   // A named constraint that contains itself, reached from two shapes, is still found out.
-  const loop = `ex:Loop sh:or ( ex:Loop ex:B ) .
+  const loop = `ex:Loop sh:or ( ex:Loop ex:B [ sh:nodeKind sh:Literal ] ) .
     ex:C a sh:NodeShape ; sh:property [ sh:path ex:c ; sh:node ex:D ; sh:or ( ex:Loop ) ] .
     ex:D a sh:NodeShape ; sh:property [ sh:path ex:d ; sh:or ( ex:Loop ) ] .`;
   for (const declared of [`${a} ${b}`, `${b} ${a}`]) {
     const { shapes } = model(`
       ${declared} ${friend} ${loop}`);
     const value = (shape: string) =>
-      shapes[shape as ShapeName]?.properties.map((each) => each.value);
+      objectShape(shapes, shape).properties.map((each) => each.value);
     assert.deepEqual(value("A"), [{ kind: "shape", name: "B" }], declared);
     assert.deepEqual(value("B"), [{ kind: "shape", name: "B" }], declared);
-    const d = shapes["D" as ShapeName]?.properties[0];
+    const d = objectShape(shapes, "D").properties[0];
     assert.deepEqual(
       [d?.value, d?.untyped],
       [
-        { kind: "union", members: [{ kind: "term" }, { kind: "shape", name: "B" }] },
+        {
+          kind: "union",
+          members: [
+            { kind: "term" },
+            { kind: "shape", name: "B" },
+            { kind: "nodeKind", of: ["Literal"] },
+          ],
+        },
         ["a constraint that refers to itself"],
       ],
     );
@@ -724,7 +732,7 @@ test("a constraint that contains itself ends in a term, and one used twice is wo
     as: "string",
   };
   const recursive = "a constraint that refers to itself";
-  const properties = shapes["S" as ShapeName]?.properties ?? [];
+  const properties = objectShape(shapes, "S").properties ?? [];
   assert.deepEqual(
     Object.fromEntries(properties.map((each) => [each.name, [each.value, each.untyped]])),
     {
@@ -748,4 +756,103 @@ test("a constraint that contains itself ends in a term, and one used twice is wo
       self: [s, []],
     },
   );
+});
+
+test("a shape that is an sh:or or sh:xone of shapes is a union with a name, declared or not", () => {
+  const books = `ex:Book a sh:NodeShape ; sh:targetClass ex:B . ex:Box a sh:NodeShape ; sh:targetClass ex:X .`;
+  for (const by of ["sh:or", "sh:xone"])
+    for (const declared of ["", "a sh:NodeShape ;"]) {
+      const { shapes } = model(`
+        ex:Item ${declared} rdfs:label "Item" ; sh:targetClass ex:I ; ${by} ( ex:Book ex:Box ex:Gone [ sh:node ex:Book ; sh:nodeKind sh:IRI ] ) .
+        ex:Shelf a sh:NodeShape ; sh:property [ sh:path ex:holds ; sh:node ex:Item ] , [ sh:path ex:keeps ; sh:or ( ex:Item ex:Shelf ) ] .
+        ${books}`);
+      assert.deepEqual(Object.keys(shapes), ["Item", "Shelf", "Book", "Box"]);
+      const book = { kind: "shape", name: "Book" };
+      const item = shapes["Item" as ShapeName];
+      assert.partialDeepStrictEqual(item, {
+        kind: "union",
+        iri: `${EX}Item`,
+        label: "Item",
+        targetClasses: [`${EX}I`],
+        untyped: [],
+      });
+      assert.partialDeepStrictEqual(item?.kind === "union" && item.value, {
+        kind: "union",
+        members: [
+          book,
+          { kind: "shape", name: "Box" },
+          { kind: "undescribed", name: "Gone" },
+          { kind: "only", of: ["NamedNode"], value: book },
+        ],
+      });
+      // It is referred to by its name, also in another union.
+      const [holds, keeps] = objectShape(shapes, "Shelf").properties;
+      assert.deepEqual(holds?.value, { kind: "shape", name: "Item" });
+      assert.deepEqual(keeps?.value, {
+        kind: "union",
+        members: [
+          { kind: "shape", name: "Item" },
+          { kind: "shape", name: "Shelf" },
+        ],
+      });
+    }
+});
+
+test("an sh:or with a member that is not an object has no name, and is written out where it is used", () => {
+  const { shapes } = model(`
+    ex:Size a sh:NodeShape ; sh:or ( ex:Box [ sh:datatype xsd:string ] ) .
+    ex:Names a sh:NodeShape ; sh:or ( ex:Box [ sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ] ] ) .
+    ex:Outer a sh:NodeShape ; sh:or ( ex:Box ex:Size ) .
+    ex:Box a sh:NodeShape ; sh:property [ sh:path ex:size ; sh:node ex:Size ] .`);
+  assert.deepEqual(Object.keys(shapes), ["Box"]);
+  assert.deepEqual(objectShape(shapes, "Box").properties[0]?.value, {
+    kind: "union",
+    members: [
+      { kind: "shape", name: "Box" },
+      { kind: "literal", datatype: "http://www.w3.org/2001/XMLSchema#string", as: "string" },
+    ],
+  });
+});
+
+test("a shape with properties is an object, and says which of its own constraints are left out", () => {
+  const { shapes } = model(`
+    ex:S a sh:NodeShape ; sh:targetClass ex:C ; sh:closed true ; sh:ignoredProperties ( rdf:type ) ;
+      sh:or ( ex:A ex:B ) ; sh:property [ sh:path ex:p ; sh:or ( [ sh:property [ sh:path ex:q ] ; sh:closed true ] ex:A ) ] .
+    ex:A a sh:NodeShape . ex:B a sh:NodeShape ; sh:property [ sh:path ex:b ] .`);
+  const s = objectShape(shapes, "S");
+  assert.deepEqual(s.untyped, ["sh:closed", "sh:or"]);
+  // A blank-node shape has no doc comment of its own, so the property that has it says so.
+  assert.deepEqual(s.properties[0]?.untyped, ["sh:closed"]);
+  assert.deepEqual(objectShape(shapes, "A").untyped, []);
+});
+
+test("a union may lead back to itself through an object, and otherwise is refused where it is declared", () => {
+  const { shapes } = model(`
+    ex:Reading a sh:NodeShape ; sh:or ( ex:Book ex:Chapter ) .
+    ex:Book a sh:NodeShape ; sh:property [ sh:path ex:cites ; sh:node ex:Reading ] .
+    ex:Chapter a sh:NodeShape ; sh:property [ sh:path ex:in ; sh:node ex:Book ] .`);
+  assert.deepEqual(objectShape(shapes, "Book").properties[0]?.value, {
+    kind: "shape",
+    name: "Reading",
+  });
+
+  const refused = (body: string) => {
+    const source = PREFIXES + body;
+    try {
+      buildModel(parse(source));
+    } catch (thrown) {
+      assert.ok(thrown instanceof SchemaError && thrown.range);
+      return [thrown.message, source.slice(thrown.range.start, thrown.range.end)];
+    }
+    assert.fail(`not refused: ${body}`);
+  };
+  const book = "ex:Book a sh:NodeShape .";
+  const message = (name: string) =>
+    `${name} is a union that contains itself, so nothing says what its values are (line 6)`;
+  for (const body of [
+    `ex:A a sh:NodeShape ; sh:or ( ex:A ex:Book ) . ${book}`,
+    `ex:A a sh:NodeShape ; sh:or ( ex:B ) . ex:B a sh:NodeShape ; sh:or ( ex:A ) . ${book}`,
+    `ex:A a sh:NodeShape ; sh:or ( ex:Book [ sh:or ( ex:B ) ] ) . ex:B sh:xone ( ex:Book ex:A ) . ${book}`,
+  ])
+    assert.deepEqual(refused(body), [message("A"), "ex:A"]);
 });

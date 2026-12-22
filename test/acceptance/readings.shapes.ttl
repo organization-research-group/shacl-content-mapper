@@ -1,0 +1,38 @@
+@prefix : <http://example.org/shapes#> .
+@prefix ex: <http://example.org/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# What was read, which is a book or a chapter of one.
+:ReadingShape
+    a sh:NodeShape ;
+    sh:targetClass ex:Reading ;
+    sh:or ( :BookShape :ChapterShape ) .
+
+:BookShape
+    a sh:NodeShape ;
+    sh:targetClass ex:Book ;
+    sh:property [ sh:path ex:title ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path ex:cites ; sh:node :ReadingShape ] .
+
+:ChapterShape
+    a sh:NodeShape ;
+    sh:targetClass ex:Chapter ;
+    sh:property [ sh:path ex:number ; sh:datatype xsd:integer ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path ex:in ; sh:node :BookShape ; sh:minCount 1 ; sh:maxCount 1 ] .
+
+:MeetingShape
+    a sh:NodeShape ;
+    sh:targetClass ex:Meeting ;
+    sh:property [
+        sh:path ex:schedule ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:or ( :ReadingShape :NoteShape ) ]
+    ] .
+
+:NoteShape
+    a sh:NodeShape ;
+    sh:targetClass ex:Note ;
+    sh:property [ sh:path ex:text ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] .

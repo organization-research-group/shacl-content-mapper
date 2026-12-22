@@ -337,3 +337,30 @@ test("a file without shapes is an empty module", () => {
     "export {};\n",
   );
 });
+
+test("a named union is a type with a shape object, both linked to where it is declared", () => {
+  const source = `${PREFIXES}
+    ex:ItemShape a sh:NodeShape ; rdfs:label "Item" ; sh:targetClass ex:Item ; sh:or ( ex:BookShape ex:BoxShape ) ; sh:not ex:BoxShape .
+    ex:BookShape a sh:NodeShape ; sh:closed true .
+    ex:BoxShape a sh:NodeShape ; sh:property [ sh:path ex:holds ; sh:node ex:ItemShape ] .
+    ex:NoneShape a sh:NodeShape ; sh:or () .`;
+  const { text, mappings = [] } = transformShapes(source);
+  for (const line of [
+    "/** Item. Targets <http://example.org/Item>. Not expressed in this type: sh:not */",
+    "export type ItemShape = BookShape | BoxShape;",
+    "export declare const ItemShape: $rt.Shape<ItemShape>;",
+    "/** <http://example.org/BookShape>. Not expressed in this type: sh:closed */",
+    "readonly holds: readonly ItemShape[];",
+    "export type NoneShape = never;",
+  ])
+    assert.ok(text.includes(line), `missing: ${line}\n\n${text}`);
+  const at = (from: number, length: number, of: string) => of.slice(from, from + length);
+  const linked = mappings.filter(([start, length]) => at(start, length, text) === "ItemShape");
+  assert.deepEqual(
+    linked.map(([, , start, length]) => [at(start, length, source), start]),
+    [
+      ["ex:ItemShape", source.indexOf("ex:ItemShape")],
+      ["ex:ItemShape", source.indexOf("ex:ItemShape")],
+    ],
+  );
+});

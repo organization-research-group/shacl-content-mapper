@@ -10,7 +10,15 @@
 
 import type { DatasetCore, Term } from "@rdfjs/types";
 import { shapeOf } from "../ir.ts";
-import type { Bounds, Model, NamedShape, Property, Shape as ShapeModel, ValueType } from "../ir.ts";
+import type {
+  Bounds,
+  Model,
+  NamedShape,
+  Property,
+  Shape as ShapeModel,
+  UnionShape,
+  ValueType,
+} from "../ir.ts";
 import { describeBounds, describeKinds, describeTerm, expected, shapeError } from "./errors.ts";
 import type { Fail, Failed, PathSegment, Result } from "./errors.ts";
 import { literalValue } from "./literals.ts";
@@ -26,24 +34,29 @@ const isMapped = (value: unknown): value is Mapped =>
   typeof value === "object" && value !== null && makers.has(value);
 
 /** An object, and the shape whose properties it is to have. */
-interface Entry {
+interface Entry extends Origin {
   readonly shape: ShapeModel;
+}
+
+/** What a value is found from: an object, or a named union, of which only its name and the node are known. */
+interface Origin {
+  readonly shape: ShapeModel | UnionShape;
   readonly object: Mapped;
   /** Where the object was first found. A root was not found anywhere. */
   readonly via: Place | undefined;
 }
 
-/** Where a value is: the object that has it, and the property and list positions that lead to it from there. */
+/** Where a value is: what has it, and the property and list positions that lead to it from there. */
 interface Place {
-  readonly entry: Entry;
+  readonly entry: Origin;
   readonly path: readonly PathSegment[];
 }
 
 /** Thrown where an object cannot be finished, and caught where its root was asked for. */
 class Failure {
-  readonly entry: Entry;
+  readonly entry: Origin;
   readonly failed: Failed;
-  constructor(entry: Entry, failed: Failed) {
+  constructor(entry: Origin, failed: Failed) {
     this.entry = entry;
     this.failed = failed;
   }
@@ -51,13 +64,13 @@ class Failure {
 
 /** Values by the shape and node they belong to. */
 class Pairs<Value> {
-  private readonly byShape = new Map<ShapeModel, Map<string, Value>>();
+  private readonly byShape = new Map<ShapeModel | UnionShape, Map<string, Value>>();
 
-  get(shape: ShapeModel, node: Term): Value | undefined {
+  get(shape: ShapeModel | UnionShape, node: Term): Value | undefined {
     return this.byShape.get(shape)?.get(termKey(node));
   }
 
-  set(shape: ShapeModel, node: Term, value: Value): void {
+  set(shape: ShapeModel | UnionShape, node: Term, value: Value): void {
     const ofShape = this.byShape.get(shape) ?? new Map<string, Value>();
     this.byShape.set(shape, ofShape.set(termKey(node), value));
   }
@@ -102,8 +115,9 @@ export class Mapping {
 
     this.unfinished = new Pairs();
     this.found = [];
-    const value = this.begin(shape, shape.name, node, undefined);
+    let value: Mapped;
     try {
+      value = this.start(shape, node);
       // An object is filled after the one that led to it, not inside it, so
       // the stack is no deeper for data that is. The loop takes in what it adds.
       for (const entry of this.found) this.fill(entry);
@@ -121,6 +135,14 @@ export class Mapping {
     }
     this.finished.addAll(this.unfinished);
     return { success: true, value };
+  }
+
+  /** The object of a root: its own, or the one that a member of the union makes of it. */
+  private start(shape: NamedShape, node: Term): Mapped {
+    if (shape.kind === "object") return this.begin(shape, shape.name, node, undefined);
+    const entry: Origin = { shape, object: { $shape: shape.name, $node: node }, via: undefined };
+    // A union has a name only if each member is an object.
+    return this.convert(node, shape.value, { entry, path: [] }) as Mapped;
   }
 
   /** An object for `shape` to describe `node`, whose properties are read later. */
@@ -205,7 +227,8 @@ export class Mapping {
       case "shape":
       case "inline": {
         if (!isNode(term)) return mismatch();
-        const { shape, name } = shapeOf(this.model, type);
+        const { union, shape, name } = shapeOf(this.model, type);
+        if (union) return this.convert(term, union.value, place);
         return this.object(shape, name, term, place);
       }
       case "undescribed":

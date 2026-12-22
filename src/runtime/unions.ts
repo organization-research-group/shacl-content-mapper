@@ -57,8 +57,10 @@ function fit(model: Model, dataset: DatasetCore, term: Term, type: ValueType): F
     case "union":
       return choose(model, dataset, term, type.members)?.fit;
     case "shape":
-    case "inline":
-      return targetFit(term, shapeOf(model, type).shape, dataset);
+    case "inline": {
+      const { union, shape } = shapeOf(model, type);
+      return union ? fit(model, dataset, term, union.value) : targetFit(term, shape, dataset);
+    }
     case "undescribed":
       return undefined;
   }

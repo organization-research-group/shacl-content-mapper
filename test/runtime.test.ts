@@ -661,6 +661,59 @@ test("union members that are shapes are told apart by target class", () => {
   );
 });
 
+test("a named union maps a node as the member that claims it, and loads its own targets", () => {
+  const { Reading, Book, Shelf } = shapes(`
+    ex:Reading a sh:NodeShape ; sh:targetClass ex:Read ; sh:or ( ex:Book ex:Part ) .
+    ex:Part a sh:NodeShape ; sh:xone ( ex:Chapter ex:Page ) .
+    ex:Book a sh:NodeShape ; sh:targetClass ex:BookClass ; sh:property [ sh:path ex:title ; sh:maxCount 1 ; sh:datatype xsd:string ] .
+    ex:Chapter a sh:NodeShape ; sh:targetClass ex:ChapterClass ; sh:property [ sh:path ex:in ; sh:node ex:Reading ; sh:maxCount 1 ] .
+    ex:Page a sh:NodeShape ; sh:targetClass ex:PageClass .
+    ex:Shelf a sh:NodeShape ; sh:property [ sh:path ex:first ; sh:node ex:Reading ; sh:maxCount 1 ] , [ sh:path ex:book ; sh:node ex:Book ; sh:maxCount 1 ] ,
+      [ sh:path ex:list ; sh:maxCount 1 ; sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:or ( ex:Reading ex:Note ) ] ] .
+    ex:Note a sh:NodeShape ; sh:targetClass ex:NoteClass .`);
+  assert.ok(Reading && Book && Shelf);
+  const store = data(`
+    ex:b a ex:BookClass, ex:Read ; ex:title "B" . ex:unread a ex:BookClass ; ex:title "U" .
+    ex:c a ex:ChapterClass, ex:Read ; ex:in ex:unread . ex:p a ex:PageClass . ex:n a ex:NoteClass .
+    ex:shelf ex:first ex:b ; ex:book ex:b ; ex:list ( ex:c ex:n ex:p ex:b ) .
+    ex:odd a ex:Read ; ex:in ex:b . ex:twice a ex:BookClass, ex:Read ; ex:title "1", "2" .
+    ex:into a ex:ChapterClass ; ex:in ex:odd .`);
+
+  // The object is the member's own, whichever way it is come to.
+  const shelf = Shelf.from(store, `${EX}shelf`) as any;
+  assert.equal(shelf.first, shelf.book);
+  assert.equal(shelf.first.$shape, "Book");
+  assert.deepEqual(
+    shelf.list.map((each: any) => each.$shape),
+    ["Chapter", "Note", "Page", "Book"],
+  );
+  assert.equal((Reading.from(store, `${EX}c`) as any).in.title, "U");
+
+  // Its targets are its own. A node that is given need not be one, and has to be some member.
+  const { values, errors } = Reading.safeAll(store) as any;
+  assert.deepEqual(values.map((each: any) => each.$node.value.slice(EX.length)).sort(), ["b", "c"]);
+  assert.deepEqual(
+    errors
+      .map(({ root, node, shape, path }: ShapeError) => [root.value, node.value, shape, path])
+      .sort(),
+    [
+      [`${EX}odd`, `${EX}odd`, "Reading", []],
+      [`${EX}twice`, `${EX}twice`, "Book", ["title"]],
+    ],
+  );
+  assert.equal((Reading.from(store, `${EX}p`) as any).$shape, "Page");
+  assert.throws(() => Reading.all(store), ShapeError);
+  assert.throws(
+    () => Reading.from(store, `${EX}odd`),
+    /^ShapeError: Reading of <.*odd>: <.*odd> is not a node for Book /,
+  );
+  assert.throws(
+    () => Reading.from(store, `${EX}into`),
+    /^ShapeError: Chapter\.in of <.*into>: <.*odd> is not a node for Book /,
+  );
+  assert.deepEqual([Reading.name, Reading.targetClasses], ["Reading", [`${EX}Read`]]);
+});
+
 test("a union takes the member with the closest claim to a value, wherever it is written", () => {
   const list = `[ sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:datatype xsd:string ] ]`;
   const term = `[ sh:minLength 3 ]`;

@@ -178,7 +178,7 @@ raises a `ShapeError` at the property that is wrong.
 | `sh:datatype rdf:langString`                    | `LangString`                                               | datatype                                       |
 | `sh:datatype`, anything else                    | RDF/JS `Literal`                                           | datatype                                       |
 | `sh:node`                                       | the shape's interface                                      | IRI or blank node and all mapped fields        |
-| `sh:or`, `sh:xone`                              | union                                                      | the member with the closest claim to the value |
+| `sh:or`, `sh:xone`                              | union, by name if it is a [named union](#unions)           | the member with the closest claim to the value |
 | nested `sh:property` with the list-member path  | `readonly T[]`, in list order                              | well-formed list, members, their count         |
 | `sh:in`                                         | union of literal types where possible                      | membership and conversion                      |
 | `sh:class`                                      | the one shape targeting the class, else `IRI \| BlankNode` | term kind                                      |
@@ -192,7 +192,9 @@ dates. It rejects `"1.5"^^xsd:integer` and reads `"INF"^^xsd:double` as
 `Infinity`. An `xsd:dateTime` without a timezone is read as UTC.
 `xsd:dateTimeStamp` requires a timezone.
 
-A named node shape becomes an interface and a value of the same name. A
+A named node shape becomes an interface and a value of the same name, or a
+[union](#unions) and a value. The doc comment lists the constraints on the
+shape itself that its type does not express, such as `sh:closed`. A
 blank-node shape is written inline. Every object has `$node` (the RDF/JS
 term) and `$shape` (the shape's name, or `null`), which narrows unions.
 
@@ -328,6 +330,28 @@ empty list is. With a minimum of one or more the type is
 `readonly [T, ...T[]]`, so the first member needs no check.
 
 ### Unions
+
+A named shape that is an `sh:or` or `sh:xone` of node shapes, with no
+properties of its own, is a union with a name:
+
+```turtle
+:ReadingShape
+  a sh:NodeShape ;
+  sh:targetClass org:Reading ;
+  sh:or ( :BookShape :ChapterShape ) .
+```
+
+That gives `type ReadingShape = BookShape | ChapterShape` and a
+`ReadingShape` with the same four methods. They return a book or a chapter,
+and `$shape` says which. The union's own `sh:targetClass` decides what `all`
+maps and plays no part in choosing a member. It can be used in `sh:node` and
+in other unions, and is the same with or without `a sh:NodeShape`. A union
+may lead back to itself through a property, and one that contains itself
+directly is a `shacl2` error.
+
+If any member is a literal, an enumeration or a list, the union has no name
+to import and is written out where it is used. Beside `sh:property`, an
+`sh:or` is left out of the type, as the doc comment says.
 
 In a union, the mapper uses `sh:targetClass` to distinguish shapes. It
 takes the member with the closest claim to a value, wherever that member

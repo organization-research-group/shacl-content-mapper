@@ -24,16 +24,24 @@ export function emitTypes(model: Model): Emitted {
   out.add(`import type * as $rt from ${JSON.stringify(RUNTIME)};\n`);
 
   for (const shape of Object.values(model.shapes)) {
-    const doc = [shape.label, ...shape.targetClasses.map((cls) => `Targets <${cls}>`)]
+    const doc = [
+      shape.label ?? (shape.targetClasses.length === 0 && `<${shape.iri}>`),
+      ...shape.targetClasses.map((cls) => `Targets <${cls}>`),
+      omissions(shape),
+    ]
       .filter(Boolean)
       .join(". ");
+    out.add(`\n/** ${docText(doc)} */\nexport `);
+    if (shape.kind === "union") {
+      out.add("type ").mapped(shape.name, shape.source).add(" = ");
+      out.add(typeOf(shape.value, "")).add(";\n");
+    } else {
+      out.add("interface ").mapped(shape.name, shape.source);
+      out.add(` {\n  readonly $shape: ${JSON.stringify(shape.name)};\n`);
+      out.add(`  readonly $node: $rt.Term;\n`).add(properties(shape, "  ")).add("}\n");
+    }
     out
-      .add(`\n/** ${docText(doc || `<${shape.iri}>`)} */\nexport interface `)
-      .mapped(shape.name, shape.source);
-    out.add(` {\n  readonly $shape: ${JSON.stringify(shape.name)};\n  readonly $node: $rt.Term;\n`);
-    out.add(properties(shape, "  "));
-    out
-      .add(`}\nexport declare const `)
+      .add(`export declare const `)
       .mapped(shape.name, shape.source)
       .add(`: $rt.Shape<${shape.name}>;\n`);
   }
@@ -51,13 +59,19 @@ function properties(shape: Shape, indent: string): Fragment {
   return out;
 }
 
-function propertyDoc({ path, untyped, description }: Property): string {
-  const omitted = untyped.length > 0 ? `Not expressed in this type: ${untyped.join(", ")}` : "";
+function propertyDoc(property: Property): string {
   // Each part ends in a full stop that joins it to the next.
-  return [description?.trim().replace(/\.$/, ""), pathText(path), omitted]
+  return [
+    property.description?.trim().replace(/\.$/, ""),
+    pathText(property.path),
+    omissions(property),
+  ]
     .filter(Boolean)
     .join(". ");
 }
+
+const omissions = ({ untyped }: { untyped: readonly string[] }) =>
+  untyped.length > 0 ? `Not expressed in this type: ${untyped.join(", ")}` : "";
 
 /** The path in SPARQL property path notation. */
 function pathText(path: Path): string {

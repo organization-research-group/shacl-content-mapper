@@ -1,7 +1,8 @@
 // SHACL shapes graph -> model. What the graph declares is read in
 // declarations.ts. What that means for the model is decided here, and only here.
 //
-// `reference` builds a named shape, and `shapeBody` its properties. What the
+// `reference` builds a named shape, and `shapeBody` its properties. One that is
+// only an `sh:or` or `sh:xone` of shapes has none, and names a union. What the
 // values of a property are is worked out by `describeValue`, in four steps:
 //
 //   selectConstraint    which of the constraints decides the type
@@ -20,14 +21,17 @@ import type {
   Model,
   NamedShape,
   NodeKind,
+  ObjectShape,
   Path,
   Property,
   Range,
   Representation,
   Shape,
   ShapeName,
+  UnionShape,
   ValueType,
 } from "../ir.ts";
+import { shapeOf } from "../ir.ts";
 import { RDF, RDFS, SH, XSD } from "../namespaces.ts";
 import { declarations } from "./declarations.ts";
 import type { Candidate } from "./declarations.ts";
@@ -91,6 +95,14 @@ const INERT = [
 ];
 /** What is read of a property shape beside its value type: where its values are, and how many there may be. */
 const OF_PROPERTY = ["path", "minCount", "maxCount"];
+/** What is not a constraint on the nodes of a named shape: how they are found, and what `sh:closed` leaves alone. */
+const OF_SHAPE = [
+  "targetClass",
+  "targetNode",
+  "targetSubjectsOf",
+  "targetObjectsOf",
+  "ignoredProperties",
+];
 
 export function buildModel(turtle: ParsedTurtle): Model {
   const { nodeRange, objectRange } = turtle;
@@ -122,11 +134,11 @@ export function buildModel(turtle: ParsedTurtle): Model {
    * way back to the shape ends in a reference to its name, which is a finite
    * type, so nothing further up can make a constraint in it contain itself.
    */
-  function apart(node: Term): Shape {
+  function apart<Body>(build: () => Body): Body {
     const outer = expanding;
     expanding = new Set();
     try {
-      return shapeBody(node);
+      return build();
     } finally {
       expanding = outer;
     }
@@ -134,25 +146,79 @@ export function buildModel(turtle: ParsedTurtle): Model {
 
   /** A reference to the shape at `node`, building it on first use. */
   function reference(node: Term): Described {
+    const union = isUnion(node);
+    // Only a union of objects can be mapped by name, as the methods of a shape map nodes.
+    if (union && (node.termType !== "NamedNode" || !describesObjects(node)))
+      return describeValue(node, OF_SHAPE);
     if (node.termType === "NamedNode") {
       const existing = named.get(node.value);
       if (existing) return exactly({ kind: "shape", name: existing.name });
-      const shape: NamedShape = {
+      const declaration = {
         name: unique(pascalCase(localName(node.value)), exportNames) as ShapeName,
         iri: node.value,
         label: object(node, RDFS + "label")?.value,
         source: nodeRange(node),
-        targetClasses: [],
-        properties: [],
-        skipped: [],
+        targetClasses: declared.targetClasses(node),
+        untyped: [],
       };
-      // Registered before its properties are built, so recursive shapes resolve.
-      named.set(node.value, shape);
-      Object.assign(shape, apart(node));
-      return exactly({ kind: "shape", name: shape.name });
+      // Registered before what is in it is built, so recursive shapes resolve.
+      if (union) {
+        const shape: UnionShape = { kind: "union", ...declaration, value: { kind: "term" } };
+        named.set(node.value, shape);
+        const { type, omitted } = apart(() => describeValue(node, OF_SHAPE));
+        Object.assign(shape, { value: type, untyped: sorted(omitted) });
+      } else {
+        const shape: ObjectShape = { kind: "object", ...declaration, properties: [], skipped: [] };
+        named.set(node.value, shape);
+        Object.assign(
+          shape,
+          apart(() => shapeBody(node)),
+          { untyped: omittedFromObject(node) },
+        );
+      }
+      return exactly({ kind: "shape", name: declaration.name });
     }
     // A blank-node shape cannot be referred to by name.
-    return expand(node, () => exactly({ kind: "inline", shape: shapeBody(node) }));
+    return expand(node, () => ({
+      type: { kind: "inline", shape: shapeBody(node) },
+      omitted: omittedFromObject(node),
+    }));
+  }
+
+  /** What a shape with properties says beside them that its type does not express. */
+  const omittedFromObject = (node: Term) =>
+    sorted(omittedConstraints(node, { by: "properties" }, OF_SHAPE));
+
+  /** Whether a shape is an `sh:or` or `sh:xone` and nothing more. With properties it is an object. */
+  function isUnion(node: Term): boolean {
+    const by = selectConstraint(node)?.by;
+    return (by === "or" || by === "xone") && declared.properties(node).length === 0;
+  }
+
+  /**
+   * Whether every value of a shape, or of a member of `sh:or`, is an object.
+   * Asked before a union is given a name, since what is in it may refer to it.
+   */
+  function describesObjects(node: Term, seen = new Set<string>()): boolean {
+    const key = termKey(node);
+    if (seen.has(key) || declared.isUndescribed(node)) return true;
+    seen.add(key);
+    const selected = selectConstraint(node);
+    if (selected?.by === "members") return false;
+    if (selected && "constraint" in selected && isUnion(node))
+      return list(selected.constraint).every((member) => describesObjects(member, seen));
+    if (declared.isNodeShape(node)) return true;
+    if (selected?.by === "node") return describesObjects(selected.constraint, seen);
+    if (selected?.by !== "class") return false;
+    const shape = shapeForClass(selected.constraint);
+    return shape !== undefined && describesObjects(shape, seen);
+  }
+
+  /** The shape that says what the instances of a class are, when exactly one targets it. */
+  function shapeForClass(cls: Term): Term | undefined {
+    const [only, ...others] =
+      cls.termType === "NamedNode" ? declared.shapesTargeting(cls.value) : [];
+    return others.length === 0 ? only : undefined;
   }
 
   function undescribed(node: Term, source: Range | undefined): ValueType | undefined {
@@ -192,7 +258,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
       cardinality: cardinality(declared.counts(propertyShape)),
       value: type,
       description: object(propertyShape, SH + "description")?.value,
-      untyped: [...new Set(omitted)].sort(),
+      untyped: sorted(omitted),
       source,
     };
   }
@@ -293,8 +359,8 @@ export function buildModel(turtle: ParsedTurtle): Model {
             if (missing) return exactly(missing);
             // A nested property may be there to make the member a list, not a shape.
             const shape =
-              declared.isNodeShape(member) && selectConstraint(member)?.by !== "members";
-            // A node shape has properties of its own to say what they leave out.
+              (declared.isNodeShape(member) || isUnion(member)) &&
+              selectConstraint(member)?.by !== "members";
             return shape ? reference(member) : describeValue(member);
           }),
         );
@@ -316,12 +382,10 @@ export function buildModel(turtle: ParsedTurtle): Model {
           as: representation(constraint.value),
         });
       case "class": {
-        // Narrowed to a shape only when exactly one shape targets the class.
-        const [only, ...others] =
-          constraint.termType === "NamedNode" ? declared.shapesTargeting(constraint.value) : [];
+        const shape = shapeForClass(constraint);
         // An instance of a class is a node of either kind, and nothing else is known of it.
-        return only && others.length === 0
-          ? reference(only)
+        return shape
+          ? reference(shape)
           : exactly({ kind: "nodeKind", of: ["NamedNode", "BlankNode"] });
       }
     }
@@ -331,7 +395,34 @@ export function buildModel(turtle: ParsedTurtle): Model {
   for (const node of subjects(RDF + "type", SH + "NodeShape")) reference(node);
 
   const inSourceOrder = [...named.values()].sort((a, b) => position(a.source) - position(b.source));
-  return { shapes: Object.fromEntries(inSourceOrder.map((shape) => [shape.name, shape])) };
+  const model: Model = {
+    shapes: Object.fromEntries(inSourceOrder.map((shape) => [shape.name, shape])),
+  };
+  for (const shape of inSourceOrder)
+    if (shape.kind === "union" && standsFor(model, shape.value).has(shape.name))
+      throw declared.refused(
+        `${shape.name} is a union that contains itself, so nothing says what its values are`,
+        shape.source,
+      );
+  return model;
+}
+
+/** The named unions that a type comes down to, without going into the properties of any object. */
+function standsFor(model: Model, type: ValueType, found = new Set<ShapeName>()): Set<ShapeName> {
+  switch (type.kind) {
+    case "only":
+      return standsFor(model, type.value, found);
+    case "union":
+      for (const member of type.members) standsFor(model, member, found);
+      return found;
+    case "shape": {
+      const { union } = shapeOf(model, type);
+      if (!union || found.has(union.name)) return found;
+      return standsFor(model, union.value, found.add(union.name));
+    }
+    default:
+      return found;
+  }
 }
 
 function enumValue(term: Term): EnumValue[] {
@@ -396,6 +487,7 @@ interface Described {
 }
 
 const exactly = (type: ValueType): Described => ({ type, omitted: [] });
+const sorted = (omitted: readonly string[]) => [...new Set(omitted)].sort();
 
 /** Stands among the omitted constraints for one that contains itself. */
 const RECURSIVE = "a constraint that refers to itself";

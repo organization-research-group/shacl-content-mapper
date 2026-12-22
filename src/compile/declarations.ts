@@ -175,5 +175,6 @@ export function declarations({ content, nodeRange, objectRange }: ParsedTurtle, 
     shapesTargeting,
     isUndescribed,
     candidate,
+    refused,
   };
 }

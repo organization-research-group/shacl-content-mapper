@@ -80,6 +80,9 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 - [x] `sh:xone` maps to a union with the same member selection as `sh:or`
 - [x] Union selection tries an exact datatype, enumerated value or direct target class first. Then come inherited classes, lists, node kinds, targetless shapes and finally `Term`. Declaration order breaks ties. A failure in the selected member fails the root
 - [x] A member of `sh:or` that is a list
+- [x] A named shape that is only an `sh:or` or `sh:xone` of node shapes is a union with a name and the four methods. It may lead back to itself through a property. One that contains itself directly is a `shacl2` error
+- [ ] A name for a union with a literal, enumeration or list among its members. It is written out where it is used
+- [ ] `sh:or` or `sh:xone` beside `sh:property` on a node shape. The shape's doc comment lists it as omitted
 - [ ] `sh:and`
 
 ### Shape-based (§4.7)
@@ -94,8 +97,8 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 - [x] A numeric member of `sh:in` is a literal type when finite, and `number` for `INF`, `NaN` and overflow
 - [x] A boolean member of `sh:in` is `true` or `false`, and `boolean` when its lexical form is not valid. No value matches such a member
 
-Property doc comments list constraints omitted from the type, including
-extra values of a deciding constraint.
+The doc comments of shapes and properties list constraints omitted from
+the type, including extra values of a deciding constraint.
 
 ## External validation
 

@@ -426,8 +426,14 @@ source.
 `test/editor.test.ts` checks this against `tsc --lsp --stdio`. The
 language server only runs a mapper when `initialize` carries
 `initializationOptions: { runExternalCode: true }` and the mapper package is
-inside an open workspace folder. No editor extension is included; for
-VS Code, see `dhtml-vscode` in the sample mapper below.
+inside an open workspace folder.
+
+A client needs to know nothing else about mappers. Errors in a shapes file
+that a TypeScript file imports are ordinary diagnostics of the `.shapes.ttl`
+file. To see them while editing it, set the editor to use the TypeScript
+language server for `.shapes.ttl` files as well. No editor
+extension is included; for VS Code, see `dhtml-vscode` in the sample mapper
+below.
 
 ## Protocol notes
 

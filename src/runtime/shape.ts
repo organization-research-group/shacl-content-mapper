@@ -14,13 +14,13 @@ export interface Shape<T> {
   readonly name: string;
   readonly iri: IRI;
   readonly targetClasses: readonly IRI[];
-  /** Maps a node, which need not be a target. Its class matters only if the shape has `sh:class`. Throws a `ShapeError` if it, or a node it leads to, does not fit. */
+  /** Maps a node, which need not be a target. Its class matters only if the shape has `sh:class`. Throws the first `ShapeError` if it, or a node it leads to, does not fit. */
   from(dataset: DatasetCore, node: Term | IRI): T;
   /** Maps every node whose `rdf:type` is one of the target classes. Throws the `ShapeError` of the first that does not fit. */
   all(dataset: DatasetCore): T[];
-  /** As `from`, with a node that does not fit returned as an error. */
+  /** As `from`, with every failure returned if the node does not fit. */
   safeFrom(dataset: DatasetCore, node: Term | IRI): Result<T>;
-  /** As `all`, with the targets that fit beside an error for each of the others. */
+  /** As `all`, with the targets that fit beside every failure of the others. */
   safeAll(dataset: DatasetCore): MappingResult<T>;
 }
 

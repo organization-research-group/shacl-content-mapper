@@ -1,6 +1,6 @@
 // One call to a method of a shape: the objects it makes, the queue they are
-// filled from, what it remembers of the nodes that fit and that did not, and
-// the conversion of each term to a value.
+// filled from, what it notes of the values that do not fit, and the
+// conversion of each term to a value.
 //
 // A node is mapped in full before it is returned: every property, and every
 // node those refer to. What a type claims is checked on the way: cardinality,
@@ -12,6 +12,7 @@ import type { DatasetCore, Term } from "@rdfjs/types";
 import { shapeOf } from "../ir.ts";
 import type {
   Bounds,
+  Cardinality,
   Model,
   NamedShape,
   Property,
@@ -20,15 +21,15 @@ import type {
   ValueType,
 } from "../ir.ts";
 import {
+  ShapeError,
   describeBounds,
   describeInstance,
   describeKinds,
   describeTerm,
   describeTypes,
   expected,
-  shapeError,
 } from "./errors.ts";
-import type { Fail, Failed, PathSegment, Result } from "./errors.ts";
+import type { Fail, PathSegment, Result } from "./errors.ts";
 import { literalValue } from "./literals.ts";
 import { TYPE, follow, isNode, isOfKind, listMembers, sameTerm, termKey } from "./paths.ts";
 import { missing } from "./classes.ts";
@@ -42,73 +43,52 @@ const makers = new WeakMap<object, ShapeModel>();
 const isMapped = (value: unknown): value is Mapped =>
   typeof value === "object" && value !== null && makers.has(value);
 
-/** An object, and the shape whose properties it is to have. */
-interface Entry extends Origin {
-  readonly shape: ShapeModel;
-}
-
-/** What a value is found from: an object, or a named union, of which only its name and the node are known. */
-interface Origin {
+/** What was read of one node with one shape. */
+interface Reading {
   readonly shape: ShapeModel | UnionShape;
+  /** The object, or for a union that was asked for, only its name and the node. */
   readonly object: Mapped;
-  /** Where the object was first found. A root was not found anywhere. */
-  readonly via: Place | undefined;
+  /** What does not fit, of the values of the node itself. */
+  readonly flaws: { readonly path: readonly PathSegment[]; readonly reason: string }[];
+  /** The other nodes it leads to, in the order they were come to. */
+  readonly links: { readonly path: readonly PathSegment[]; readonly to: Reading }[];
+  /** Whether nothing is wrong with it, or with anything it leads to. Known once all of that is read. */
+  sound: boolean;
 }
 
 /** Where a value is: what has it, and the property and list positions that lead to it from there. */
 interface Place {
-  readonly entry: Origin;
+  readonly from: Reading;
   readonly path: readonly PathSegment[];
 }
 
-/** Thrown where an object cannot be finished, and caught where its root was asked for. */
-class Failure {
-  readonly entry: Origin;
-  readonly failed: Failed;
-  constructor(entry: Origin, failed: Failed) {
-    this.entry = entry;
-    this.failed = failed;
+/** Thrown where a value does not fit, and caught where the next one can be read. */
+class Flaw {
+  readonly reason: string;
+  constructor(reason: string) {
+    this.reason = reason;
   }
 }
-
-/** Values by the shape and node they belong to. */
-class Pairs<Value> {
-  private readonly byShape = new Map<ShapeModel | UnionShape, Map<string, Value>>();
-
-  get(shape: ShapeModel | UnionShape, node: Term): Value | undefined {
-    return this.byShape.get(shape)?.get(termKey(node));
-  }
-
-  set(shape: ShapeModel | UnionShape, node: Term, value: Value): void {
-    const ofShape = this.byShape.get(shape) ?? new Map<string, Value>();
-    this.byShape.set(shape, ofShape.set(termKey(node), value));
-  }
-
-  addAll(others: Pairs<Value>): void {
-    for (const [shape, theirs] of others.byShape) {
-      const ofShape = this.byShape.get(shape) ?? new Map<string, Value>();
-      for (const [node, value] of theirs) ofShape.set(node, value);
-      this.byShape.set(shape, ofShape);
-    }
-  }
-}
+const fail: Fail = (reason) => {
+  throw new Flaw(reason);
+};
 
 /**
- * One call to a method of a shape. It maps a node once for each shape that
+ * One call to a method of a shape. It reads a node once for each shape that
  * describes it, so nodes that share a value share the object, and a cycle in
  * the data is a cycle of objects.
+ *
+ * A value that does not fit is noted and the reading goes on, so that a root
+ * has an error for each. An object with a flaw, or that leads to one, is left
+ * as it is and never returned.
  */
 export class Mapping {
   private readonly model: Model;
   private readonly dataset: DatasetCore;
-  /** The objects of the roots that were mapped. */
-  private readonly finished = new Pairs<Mapped>();
-  /** Why each node that could not be mapped could not, so that it is read once. */
-  private readonly failed = new Pairs<Failed>();
-  /** The objects of the root being mapped. Some may lack properties, so they are dropped if it fails. */
-  private unfinished = new Pairs<Mapped>();
-  /** The same objects in the order they were found, which is the order their properties are read in. */
-  private found: Entry[] = [];
+  /** By shape and node. */
+  private readonly readings = new Map<ShapeModel, Map<string, Reading>>();
+  /** What the current root led to that no root before it did, in the order it was found, which is the order it is read in. */
+  private found: { shape: ShapeModel; reading: Reading }[] = [];
 
   constructor(model: Model, dataset: DatasetCore) {
     this.model = model;
@@ -117,82 +97,75 @@ export class Mapping {
 
   /** Maps a node that was asked for. */
   root(shape: NamedShape, node: Term): Result<Mapped> {
-    const finished = this.finished.get(shape, node);
-    if (finished) return { success: true, value: finished };
-    const failed = this.failed.get(shape, node);
-    if (failed) return { success: false, errors: [shapeError(node, failed)] };
-
-    this.unfinished = new Pairs();
     this.found = [];
-    let value: Mapped;
-    try {
-      value = this.start(shape, node);
-      // An object is filled after the one that led to it, not inside it, so
-      // the stack is no deeper for data that is. The loop takes in what it adds.
-      for (const entry of this.found) this.fill(entry);
-    } catch (thrown) {
-      if (!(thrown instanceof Failure)) throw thrown;
-      // Whatever led to an object that cannot be finished cannot be either.
-      let { entry, failed } = thrown;
-      this.failed.set(entry.shape, entry.object.$node, failed);
-      while (entry.via) {
-        failed = { path: entry.via.path, next: failed, flaw: failed.flaw };
-        entry = entry.via.entry;
-        this.failed.set(entry.shape, entry.object.$node, failed);
-      }
-      return { success: false, errors: [shapeError(node, failed)] };
+    const { reading, value } = this.start(shape, node);
+    // An object is filled after the one that led to it, not inside it, so
+    // the stack is no deeper for data that is. The loop takes in what it adds.
+    for (const each of this.found) this.fill(each.reading, each.shape);
+    settle([reading, ...this.found.map((each) => each.reading)]);
+    const [first, ...others] = errorsOf(reading);
+    return first
+      ? { success: false, errors: [first, ...others] }
+      : { success: true, value: value as Mapped };
+  }
+
+  /** The reading of a root, and its object. A union has none of its own, and gives the one that a member makes. */
+  private start(shape: NamedShape, node: Term): { reading: Reading; value: unknown } {
+    if (shape.kind === "object") {
+      const reading = this.reading(shape, shape.name, node);
+      return { reading, value: reading.object };
     }
-    this.finished.addAll(this.unfinished);
-    return { success: true, value };
-  }
-
-  /** The object of a root: its own, or the one that a member of the union makes of it. */
-  private start(shape: NamedShape, node: Term): Mapped {
-    if (shape.kind === "object") return this.begin(shape, shape.name, node, undefined);
-    const entry: Origin = { shape, object: { $shape: shape.name, $node: node }, via: undefined };
+    const reading = newReading(shape, { $shape: shape.name, $node: node });
     // A union has a name only if each member is an object.
-    return this.convert(node, shape.value, { entry, path: [] }) as Mapped;
+    return { reading, value: this.value(node, shape.value, { from: reading, path: [] }) };
   }
 
-  /** An object for `shape` to describe `node`, whose properties are read later. */
-  private begin(
-    shape: ShapeModel,
-    name: string | null,
-    node: Term,
-    via: Place | undefined,
-  ): Mapped {
+  /** What `shape` makes of `node`. If it is new, its properties are read later. */
+  private reading(shape: ShapeModel, name: string | null, node: Term): Reading {
+    const ofShape = this.readings.get(shape) ?? new Map<string, Reading>();
+    this.readings.set(shape, ofShape);
+    const key = termKey(node);
+    const existing = ofShape.get(key);
+    if (existing) return existing;
+
     const object: Mapped = { $shape: name, $node: node };
     // Not enumerable, so a copy of the object does not carry it.
     Object.defineProperty(object, "toJSON", { value: () => plain(object, []) });
     makers.set(object, shape);
-    this.unfinished.set(shape, node, object);
-    this.found.push({ shape, object, via });
-    return object;
+    const reading = newReading(shape, object);
+    ofShape.set(key, reading);
+    this.found.push({ shape, reading });
+    return reading;
   }
 
-  /** The object that `shape` makes of the node found at `place`. */
-  private object(shape: ShapeModel, name: string | null, node: Term, place: Place): Mapped {
-    const existing = this.finished.get(shape, node) ?? this.unfinished.get(shape, node);
-    if (existing) return existing;
-    const failed = this.failed.get(shape, node);
-    if (failed)
-      throw new Failure(place.entry, { path: place.path, next: failed, flaw: failed.flaw });
-    return this.begin(shape, name, node, place);
-  }
-
-  private fill(entry: Entry): void {
-    const lacking = missing(this.dataset, entry.object.$node, entry.shape.classes);
-    if (lacking.length > 0)
-      this.fail({ entry, path: [] }, this.isNot(entry.object.$node, describeInstance(lacking)));
-    for (const property of entry.shape.properties)
-      entry.object[property.name] = this.read(property, { entry, path: [property.name] });
+  private fill(reading: Reading, { classes, properties }: ShapeModel): void {
+    const { object } = reading;
+    const node = object.$node;
+    this.attempt({ from: reading, path: [] }, () => {
+      const lacking = missing(this.dataset, node, classes);
+      // Of something else than the shape is for, the properties say nothing.
+      if (lacking.length > 0) fail(this.isNot(node, describeInstance(lacking)));
+      for (const property of properties)
+        object[property.name] = this.read(property, { from: reading, path: [property.name] });
+    });
     // Roots share objects, so no caller may change what another one sees.
-    Object.freeze(entry.object);
+    Object.freeze(object);
   }
 
-  private fail({ entry, path }: Place, reason: string): never {
-    const { $node: node, $shape: shape } = entry.object;
-    throw new Failure(entry, { path, flaw: { node, shape, reason } });
+  /** Does the work, or notes at the place why it cannot be done. */
+  private attempt<Value>({ from, path }: Place, work: () => Value): Value | undefined {
+    try {
+      return work();
+    } catch (thrown) {
+      if (!(thrown instanceof Flaw)) throw thrown;
+      from.flaws.push({ path, reason: thrown.reason });
+      return undefined;
+    }
+  }
+
+  /** What a term is as a type, or nothing, with the reason noted, if it does not fit. */
+  private value(term: Term, type: ValueType, place: Place): unknown {
+    return this.attempt(place, () => this.convert(term, type, place));
   }
 
   /** That a term is not what it should be, where its type is what tells. */
@@ -202,25 +175,13 @@ export class Mapping {
   }
 
   private read({ path, cardinality, value }: Property, place: Place): unknown {
-    const terms = follow(this.dataset, path, [place.entry.object.$node]);
-    const expect = (bounds: Bounds) =>
-      checkCount(terms.length, bounds, "value", (reason) => this.fail(place, reason));
-    const values = () => terms.map((term) => this.convert(term, value, place));
-    switch (cardinality.kind) {
-      case "one":
-        expect({ min: 1, max: 1 });
-        return values()[0];
-      case "optional":
-        expect({ min: 0, max: 1 });
-        return values()[0];
-      case "many":
-        expect(cardinality);
-        return Object.freeze(values());
-    }
+    const terms = follow(this.dataset, path, [place.from.object.$node]);
+    this.attempt(place, () => checkCount(terms.length, boundsOf(cardinality), "value"));
+    const values = terms.map((term) => this.value(term, value, place));
+    return cardinality.kind === "many" ? Object.freeze(values) : values[0];
   }
 
   private convert(term: Term, type: ValueType, place: Place): unknown {
-    const fail: Fail = (reason) => this.fail(place, reason);
     const mismatch = () => fail(`${describeTerm(term)} is not ${expected(this.model, type)}`);
     switch (type.kind) {
       case "literal":
@@ -252,7 +213,9 @@ export class Mapping {
         if (!isNode(term)) return mismatch();
         const { union, shape, name } = shapeOf(this.model, type);
         if (union) return this.convert(term, union.value, place);
-        return this.object(shape, name, term, place);
+        const reading = this.reading(shape, name, term);
+        place.from.links.push({ path: place.path, to: reading });
+        return reading.object;
       }
       case "undescribed":
         // Nothing says what the value should be, so no term fits.
@@ -261,13 +224,11 @@ export class Mapping {
         const members = listMembers(this.dataset, term);
         if (!members) return fail(`${describeTerm(term)} is not a well-formed RDF list`);
         // SHACL counts value nodes, which are a set: a member that is repeated is one.
-        checkCount(new Set(members.map(termKey)).size, type, "distinct list member", fail);
+        const distinct = new Set(members.map(termKey)).size;
+        this.attempt(place, () => checkCount(distinct, type, "distinct list member"));
         return Object.freeze(
           members.map((member, position) =>
-            this.convert(member, type.member, {
-              entry: place.entry,
-              path: [...place.path, position],
-            }),
+            this.value(member, type.member, { from: place.from, path: [...place.path, position] }),
           ),
         );
       }
@@ -281,8 +242,70 @@ export class Mapping {
   }
 }
 
-/** Stops the mapping unless what was found is within the bounds. `of` names what was counted. */
-function checkCount(found: number, bounds: Bounds, of: string, fail: Fail): void {
+const newReading = (shape: ShapeModel | UnionShape, object: Mapped): Reading => ({
+  shape,
+  object,
+  flaws: [],
+  links: [],
+  sound: true,
+});
+
+/**
+ * Finds out which readings are sound, once everything they lead to is read:
+ * those with no flaw that lead to none. What an earlier root led to is settled.
+ */
+function settle(readings: readonly Reading[]): void {
+  const leadingTo = new Map<Reading, Reading[]>();
+  for (const reading of readings)
+    for (const { to } of reading.links) {
+      const others = leadingTo.get(to);
+      if (others) others.push(reading);
+      else leadingTo.set(to, [reading]);
+    }
+  const unsound = [...leadingTo.keys(), ...readings].filter(
+    (reading) => !reading.sound || reading.flaws.length > 0,
+  );
+  // The loop takes in what it adds.
+  for (const reading of unsound) {
+    reading.sound = false;
+    for (const other of leadingTo.get(reading) ?? []) if (other.sound) unsound.push(other);
+  }
+  // Only the way to a flaw is asked for again.
+  for (const reading of readings) if (reading.sound) reading.links.length = 0;
+}
+
+/** An error for each flaw that a root leads to, with the first way there. The nearest come first. */
+function errorsOf(root: Reading): ShapeError[] {
+  const ways = new Map<Reading, Place | undefined>([[root, undefined]]);
+  const errors: ShapeError[] = [];
+  // The loop takes in what it adds.
+  for (const [reading] of ways) {
+    const { $node: node, $shape: shape } = reading.object;
+    for (const { path: own, reason } of reading.flaws) {
+      const steps = [own];
+      for (let way = ways.get(reading); way; way = ways.get(way.from)) steps.push(way.path);
+      const path = steps.reverse().flat();
+      errors.push(new ShapeError(root.object.$node, { node, shape, path, reason }, own));
+    }
+    for (const { path, to } of reading.links)
+      if (!to.sound && !ways.has(to)) ways.set(to, { from: reading, path });
+  }
+  return errors;
+}
+
+function boundsOf(cardinality: Cardinality): Bounds {
+  switch (cardinality.kind) {
+    case "one":
+      return { min: 1, max: 1 };
+    case "optional":
+      return { min: 0, max: 1 };
+    case "many":
+      return cardinality;
+  }
+}
+
+/** Fails unless what was found is within the bounds. `of` names what was counted. */
+function checkCount(found: number, bounds: Bounds, of: string): void {
   if (found < bounds.min || found > (bounds.max ?? Infinity))
     fail(`expected ${describeBounds(bounds, of)}, found ${found}`);
 }

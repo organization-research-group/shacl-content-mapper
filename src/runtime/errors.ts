@@ -47,37 +47,18 @@ export class ShapeError extends Error implements Cause {
   }
 }
 
+/** On failure, an error for each value that does not fit. The nearest to the node come first. */
 export type Result<T> =
   | { readonly success: true; readonly value: T }
   | { readonly success: false; readonly errors: readonly [ShapeError, ...ShapeError[]] };
 
 export interface MappingResult<T> {
   readonly values: readonly T[];
-  /** One for each target that could not be mapped. */
+  /** Every failure of each target that could not be mapped, which is its `root`. */
   readonly errors: readonly ShapeError[];
 }
 
-/** Why a shape cannot map a node. */
-export interface Failed {
-  /** From the node to a value of its own that does not fit, or else to the node that `next` is about. Empty if it is the node that does not. */
-  readonly path: readonly PathSegment[];
-  /** Why the node that the path leads to cannot be mapped, where that is what is wrong. */
-  readonly next?: Failed;
-  /** The value at the end that does not fit. */
-  readonly flaw: Omit<Cause, "path">;
-}
-
-export function shapeError(root: Term, failed: Failed): ShapeError {
-  const path: PathSegment[] = [];
-  let own: readonly PathSegment[] = [];
-  for (let each: Failed | undefined = failed; each; each = each.next) {
-    own = each.path;
-    path.push(...own);
-  }
-  return new ShapeError(root, { ...failed.flaw, path }, own);
-}
-
-/** Stops the mapping: a value of the property being read does not fit. */
+/** Stops the conversion of a value that does not fit. */
 export type Fail = (reason: string) => never;
 
 /** `.part[0]["ex:alias"]` */

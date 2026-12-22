@@ -43,6 +43,22 @@ test("a list with a required member has a first one, with no check for undefined
   assert.match(empty.errors[0].reason, /at least 1 distinct list member/);
 });
 
+test("safeFrom has an error for each value that does not fit, and from throws the first", () => {
+  const store = data(`ex:o ex:lines ( 1 "nut" 2 ) ; ex:address [ ex:contact [ ex:phone 15 ] ] .`);
+  const result = OrderShape.safeFrom(store, `${EX}o`);
+  assert.ok(!result.success);
+  assert.deepEqual(
+    result.errors.map(({ path }) => path),
+    [
+      ["lines", 0],
+      ["lines", 2],
+      ["address", "city"],
+      ["address", "contact", "phone"],
+    ],
+  );
+  assert.throws(() => OrderShape.from(store, `${EX}o`), { message: result.errors[0].message });
+});
+
 test("a value typed by its node kind is told apart before it is used", () => {
   const note = (turtle: string): string | undefined => {
     const { note } = OrderShape.from(data(`ex:o ex:lines ( "bolt" ) ${turtle} .`), `${EX}o`);

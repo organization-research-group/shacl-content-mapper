@@ -163,7 +163,7 @@ test("safeFrom and safeAll return a node that does not fit as an error", () => {
   assert.deepEqual(WidgetShape.safeAll(data("")), { values: [], errors: [] });
 });
 
-test("safeAll gives each target that leads to a node that does not fit its own error", () => {
+test("safeAll gives each target that leads to a node that does not fit an error of its own", () => {
   // Two widgets by a maker without a name, and a third by another.
   const store = data(`
     ex:a a ex:Widget ; ex:label "A" ; ex:status "final" ; ex:maker ex:anon .
@@ -184,7 +184,7 @@ test("safeAll gives each target that leads to a node that does not fit its own e
   );
 });
 
-test("an object that was left unfinished when its root failed is not used again", () => {
+test("an object that leads to a failure is not returned, for whichever root it was read", () => {
   // Mapping ex:a maps its part ex:p, which points back at ex:a, before ex:a fails at its origin.
   const store = data(`
     ex:a a ex:Widget ; ex:label "A" ; ex:status "final" ; ex:part ex:p ; ex:origin [] .
@@ -371,7 +371,7 @@ test("a mapped object is a snapshot: it does not read the dataset again, or foll
   );
 });
 
-test("in a dense graph each node is read once, and at most twice when one of them fails the rest", () => {
+test("in a dense graph each node is read once, also when one of them fails the rest", () => {
   // Every widget is a part of every other.
   const size = 60;
   const names = Array.from({ length: size }, (_, i) => `ex:w${i}`);
@@ -404,7 +404,7 @@ test("in a dense graph each node is read once, and at most twice when one of the
   const failed = WidgetShape.safeAll(broken.dataset);
   assert.equal(failed.values.length, 0);
   assert.equal(failed.errors.length, size);
-  assert.ok(broken.queries() - finding <= 2 * size * each, `${broken.queries()} queries`);
+  assert.equal(broken.queries() - finding, size * each);
 });
 
 test("properties are the object's own, so a copy has them", () => {
@@ -1137,4 +1137,96 @@ test("a union is chosen from by sh:class, and by target class where a shape has 
   assert.equal(is("x").$shape, "One");
   // An instance is a closer claim than an IRI, and of two as close the first is taken.
   assert.deepEqual([is("y"), is("z")], [`${EX}e`, `${EX}other`]);
+});
+
+/** The errors of a failed mapping, by the way to each. */
+const failures = (result: ReturnType<typeof WidgetShape.safeFrom>) => {
+  assert.ok(!result.success);
+  return result.errors.map(({ path, node }) => [
+    path.join("."),
+    node.termType === "BlankNode" ? "_:" : node.value.slice(EX.length),
+  ]);
+};
+
+test("every value that does not fit has an error, the nearest to the root first", () => {
+  const store = data(`
+    # Its weight is two values where one may be, and one of them is wrong as well.
+    ex:w a ex:Widget ; ex:status "lost" ; ex:weight "heavy", 2.5 ; ex:part ex:p ; ex:maker ex:anon ; ex:steps ( "cut" 2 "fold" 3 ) .
+    ex:p a ex:Widget ; ex:label "P" ; ex:status "lost" ; ex:maker ex:anon ; ex:origin [] ; ex:part ex:q .
+    ex:q a ex:Widget ; ex:label "Q" ; ex:status "final" ; ex:maker ex:press ; ex:steps ex:notAList .
+    ex:anon a ex:Maker . ex:press a ex:Press ; ex:alias 1 .`);
+  const result = WidgetShape.safeFrom(store, `${EX}w`);
+  assert.deepEqual(failures(result), [
+    ["label", "w"],
+    ["weight", "w"],
+    ["weight", "w"],
+    ["status", "w"],
+    ["steps.1", "w"],
+    ["steps.3", "w"],
+    // It is the maker of the part too, and is told of once, by the first way to it.
+    ["maker.fullName", "anon"],
+    ["part.status", "p"],
+    ["part.part.maker", "q"],
+    ["part.part.steps", "q"],
+    ["part.origin.country", "_:"],
+  ]);
+  // What throws is the first of them.
+  assert.ok(!result.success);
+  const { message } = result.errors[0];
+  assert.throws(() => WidgetShape.from(store, `${EX}w`), { message });
+  const all = WidgetShape.safeAll(store);
+  assert.throws(() => WidgetShape.all(store), { message: all.errors[0]?.message });
+});
+
+test("a value that is not what it should be has one error, and is not read further", () => {
+  const { S } = shapes(`
+    ex:S a sh:NodeShape ; sh:property [ sh:path ex:is ; sh:or ( ex:A ex:B ) ] , [ sh:path ex:a ; sh:node ex:A ] .
+    ex:A a sh:NodeShape ; sh:class ex:AClass ; sh:property [ sh:path ex:one ; sh:minCount 1 ] , [ sh:path ex:two ; sh:minCount 1 ] .
+    ex:B a sh:NodeShape ; sh:class ex:BClass .`);
+  assert.ok(S);
+  const store = data(`ex:s ex:is ex:x, "text" ; ex:a ex:x, ex:y . ex:y a ex:AClass .`);
+  assert.deepEqual(failures(S.safeFrom(store, `${EX}s`)), [
+    ["is", "s"],
+    ["is", "s"],
+    ["a", "x"],
+    ["a.one", "y"],
+    ["a.two", "y"],
+  ]);
+});
+
+test("each root has every error it leads to, through a cycle and what other roots share", () => {
+  // Each of ex:a and ex:b is a part of the other, and ex:c is outside with a part in it.
+  const store = data(`
+    ex:a a ex:Widget ; ex:status "final" ; ex:part ex:b .
+    ex:b a ex:Widget ; ex:label "B" ; ex:status "lost" ; ex:part ex:a ; ex:maker ex:ada .
+    ex:c a ex:Widget ; ex:label "C" ; ex:status "final" ; ex:part ex:b .
+    ex:d a ex:Widget ; ex:label "D" ; ex:status "final" ; ex:maker ex:ada .
+    ex:ada a ex:Maker ; ex:name "Ada" .`);
+  const { dataset, queries } = counted(store);
+  const { values, errors } = WidgetShape.safeAll(dataset);
+  assert.deepEqual(
+    errors.map(({ root, path }) => [root.value.slice(EX.length), path.join(".")]),
+    [
+      ["a", "label"],
+      ["a", "part.status"],
+      ["b", "status"],
+      ["b", "part.label"],
+      ["c", "part.status"],
+      ["c", "part.part.label"],
+    ],
+  );
+  // The maker was read for a root that failed, and is as good for one that does not.
+  assert.deepEqual(
+    values.map((each: any) => [each.label, each.maker.fullName]),
+    [["D", "Ada"]],
+  );
+  const again = queries();
+  const one = counted(store);
+  for (const node of ["a", "b", "c", "d"]) WidgetShape.safeFrom(one.dataset, EX + node);
+  assert.ok(again < one.queries());
+  // By itself a root has the same errors as among others.
+  assert.deepEqual(failures(WidgetShape.safeFrom(store, `${EX}c`)), [
+    ["part.status", "b"],
+    ["part.part.label", "a"],
+  ]);
 });

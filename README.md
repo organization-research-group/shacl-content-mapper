@@ -218,12 +218,12 @@ The value has four synchronous methods. The single-node methods accept
 an RDF/JS term or an IRI string. The batch methods include instances of
 subclasses and return empty results when there are no targets.
 
-| Method                              | Maps                              | A node that does not fit                                      |
-| ----------------------------------- | --------------------------------- | ------------------------------------------------------------- |
-| `BookShape.from(dataset, node)`     | the node given, target or not     | throws `ShapeError`                                           |
-| `BookShape.all(dataset)`            | each node of a target class, once | throws the `ShapeError` of the first                          |
-| `BookShape.safeFrom(dataset, node)` | as `from`                         | `{ success: false, errors }`, else `{ success: true, value }` |
-| `BookShape.safeAll(dataset)`        | as `all`                          | `{ values, errors }`, with one error for each target left out |
+| Method                              | Maps                              | A node that does not fit                                         |
+| ----------------------------------- | --------------------------------- | ---------------------------------------------------------------- |
+| `BookShape.from(dataset, node)`     | the node given, target or not     | throws `ShapeError`                                              |
+| `BookShape.all(dataset)`            | each node of a target class, once | throws the `ShapeError` of the first                             |
+| `BookShape.safeFrom(dataset, node)` | as `from`                         | `{ success: false, errors }`, else `{ success: true, value }`    |
+| `BookShape.safeAll(dataset)`        | as `all`                          | `{ values, errors }`, with every failure of the targets left out |
 
 Use `all` in a build that must stop at a bad record. Use `safeAll` to keep
 the successful roots. For one node, narrow the result of `safeFrom` by
@@ -240,6 +240,19 @@ A node fits only if every node reached through its mapped fields fits.
 If a publisher has two names where only one is allowed, every book that
 references it fails. In one `safeAll` call, the mapper checks that publisher
 once and gives each book its own error.
+
+`safeFrom` and `safeAll` return every failure they come to, so there can be
+several errors for one root. The nearest to the root come first, and the
+first is what `from` throws. Several ways to the same node give its failures
+once. A node of the wrong class, or that no member of a union takes, is one
+error, and its properties are not read. There is no limit on the number of
+errors. One missing file can fail thousands of records, so group or shorten
+the list where you show it:
+
+```ts
+const { errors } = BookShape.safeAll(store);
+const byNode = Map.groupBy(errors, (error) => error.node.value);
+```
 
 A `ShapeError` identifies the requested `root`, the offending `node` and
 `shape`, and the `reason`. Its `path` contains property names and zero-based

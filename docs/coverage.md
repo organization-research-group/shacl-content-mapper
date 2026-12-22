@@ -163,7 +163,7 @@ agreed on all 2,534 pairs of a shape and a target. They differ on these changes 
 
 ## Runtime
 
-- [x] Eager snapshots with shared objects and per-call failure caching. The mapping queue handles deep chains of data nodes
-- [x] `from()` and `all()` throw on the first failure. `safeFrom()` returns a nonempty error tuple on failure and `safeAll()` returns one error per failed root alongside successful values
+- [x] Eager snapshots with shared objects, each node read once per call. The mapping queue handles deep chains of data nodes
+- [x] `from()` and `all()` throw on the first failure. `safeFrom()` returns a nonempty error tuple on failure with every failure it comes to, and `safeAll()` returns those of every failed root alongside successful values. The number of errors has no limit
 - [x] JSON stops at cycles and shortens named nodes when their shape repeats. See the [serialization rules](../README.md#shapes)
 - [ ] Serialization of arbitrarily deep blank-node chains. `toJSON` recurses and dense graphs of blank nodes can produce large output

@@ -22,17 +22,18 @@ wherever it is written, and errors that say what a node is.
 All four methods construct the same objects. See the [API table](../README.md#shapes)
 and the [result types](../src/runtime/errors.ts). The single-node
 methods map the supplied node directly. Batch methods select distinct
-targets, including those that will fail. With 99 good books and one malformed
-book, `all` throws and `safeAll` returns 99 books plus one error. After
-`safeFrom` fails, `errors[0]` is always present.
+targets, including those that will fail. With 99 good books and one that has
+two titles and no publisher, `all` throws and `safeAll` returns 99 books plus
+two errors. After `safeFrom` fails, `errors[0]` is always present, and is what
+`from` throws.
 
 [Mapping](../src/runtime/mapping.ts) registers each object by shape
 and RDF term before queuing its properties. This preserves cycles without
-recursing down a chain of data nodes. Only a successful root contributes
-new objects to the shared cache. A failed root discards its new objects
-and caches the failure along the path back to that root. Later roots
-reuse the cause and get their own error paths. The safe methods propagate
-unexpected exceptions.
+recursing down a chain of data nodes. A value that does not fit is noted
+with its object, and the reading goes on. Once the queue is empty, an object
+is sound if it has no flaw and leads to none. A later root uses sound objects
+as they are. For any other it follows the same links to the flaws, and gets
+its own error paths. The safe methods propagate unexpected exceptions.
 
 Completed objects, array properties and language strings are frozen. Copy
 dates before changing them. RDF/JS terms come directly from the dataset.

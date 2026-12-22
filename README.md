@@ -37,8 +37,13 @@ TypeScript infers `record.title` as `string` and `record.tracks` as
 
 ## Mapping and SHACL validation
 
-The mapper answers “Can I represent this data as the generated TypeScript
-type?” A separate validator answers “Does the data conform to the shapes?”
+Every successful mapping returns a fully materialized object that satisfies
+its generated TypeScript type.
+
+The mapper establishes the identity and structure of the objects it returns.
+It checks class membership, cardinality, node kinds and the constraints needed
+to construct their TypeScript representations. A separate validator establishes
+conformance to the complete shapes graph.
 The mapper runs without a validation engine.
 
 | Constraint                   | Mapper today                                      | [SHACL validator](https://www.w3.org/TR/shacl/)                |
@@ -47,6 +52,7 @@ The mapper runs without a validation engine.
 | `sh:datatype`                | Checks datatype and converts supported literals   | Checks datatype and applicable lexical rules                   |
 | `sh:nodeKind`                | Checks all six kinds                              | Checks all six kinds                                           |
 | `sh:in`                      | Checks membership and converts the value          | Checks membership                                              |
+| `sh:class`                   | Checks membership, on shapes and on properties    | Checks membership                                              |
 | `sh:node`                    | Maps the node with the referenced shape           | Checks conformance to the referenced shape                     |
 | `sh:or`                      | Selects a union member                            | Requires at least one conforming member                        |
 | `sh:xone`                    | Selects a union member                            | Requires exactly one conforming member                         |
@@ -55,7 +61,14 @@ The mapper runs without a validation engine.
 
 A title can map to a string even if it fails a pattern. Conversely, a
 publisher can satisfy a union member's constraints yet lack the `rdf:type`
-the mapper uses to select that member. See [coverage](docs/coverage.md)
+the mapper uses to select that member.
+
+Checking a class needs its evidence in the dataset. If the people a book
+refers to are in another file, load that one too. The mapper reads
+`rdfs:subClassOf` from the dataset and never fetches a vocabulary: with
+`sh:class foaf:Agent`, a `foaf:Person` fails until the dataset says that a
+person is an agent.
+See [coverage](docs/coverage.md)
 for supported constraints and limitations. The [plan](docs/plan.md)
 describes an experiment with the ORG website.
 
@@ -76,7 +89,8 @@ typescript-eslint reads code through the TypeScript 6 API, so `typescript` is
 an alias for `@typescript/typescript6` here, and TypeScript 7 is installed as
 `@typescript/native`. `tsc` is TypeScript 7.
 
-In a project of your own, register the mapper under the top-level
+The mapper supports ES modules only. In a project of your own, set
+`"type": "module"`, register the mapper under the top-level
 `contentMappers` key in [tsconfig.json](example/tsconfig.json),
 pass `--runExternalCode` to `tsc`, and start Node
 with `--import shacl-content-mapper/register`.
@@ -127,6 +141,7 @@ compile/               Turtle to virtual declarations, or to the source of a mod
 
 runtime/               model and dataset to application objects
   shape.ts             Shape<T>, instantiate, and which nodes are targets
+  classes.ts           whether a node is an instance of a class
   mapping.ts           one call: the queue, what it remembers, conversion, toJSON
   errors.ts            ShapeError, result types, the wording of a failure
   unions.ts            which member of a union a term is read as
@@ -181,7 +196,8 @@ raises a `ShapeError` at the property that is wrong.
 | `sh:or`, `sh:xone`                              | union, by name if it is a [named union](#unions)           | the member with the closest claim to the value |
 | nested `sh:property` with the list-member path  | `readonly T[]`, in list order                              | well-formed list, members, their count         |
 | `sh:in`                                         | union of literal types where possible                      | membership and conversion                      |
-| `sh:class`                                      | the one shape targeting the class, else `IRI \| BlankNode` | term kind                                      |
+| `sh:class`                                      | the one shape targeting the class, else `IRI \| BlankNode` | an instance of every class named               |
+| `sh:class` beside one of the others             | that type                                                  | also an instance of every class named          |
 | `sh:nodeKind`                                   | `IRI`, `BlankNode`, `Literal`, or two of them              | kind of term                                   |
 | `sh:nodeKind` beside one of the above           | that type, narrowing the `sh:class` fallback if applicable | also the kind of term                          |
 | any other nested `sh:property`                  | an object type with those properties                       | value is an IRI or blank node, each property   |
@@ -204,7 +220,7 @@ subclasses and return empty results when there are no targets.
 
 | Method                              | Maps                              | A node that does not fit                                      |
 | ----------------------------------- | --------------------------------- | ------------------------------------------------------------- |
-| `BookShape.from(dataset, node)`     | the node given, whatever its type | throws `ShapeError`                                           |
+| `BookShape.from(dataset, node)`     | the node given, target or not     | throws `ShapeError`                                           |
 | `BookShape.all(dataset)`            | each node of a target class, once | throws the `ShapeError` of the first                          |
 | `BookShape.safeFrom(dataset, node)` | as `from`                         | `{ success: false, errors }`, else `{ success: true, value }` |
 | `BookShape.safeAll(dataset)`        | as `all`                          | `{ values, errors }`, with one error for each target left out |
@@ -277,9 +293,25 @@ for a string before using one.
 
 `sh:class` is the interface of the shape that targets the class when exactly
 one does. With none, or several, the value is known only to be a node, so it is
-typed `IRI | BlankNode` in the same way, and its class is not checked. This
-used to be `IRI` alone, which rejected blank nodes. Add `sh:nodeKind sh:IRI`
-to keep a plain string.
+typed `IRI | BlankNode` in the same way. Add `sh:nodeKind sh:IRI` for a plain
+string.
+
+The class is checked wherever `sh:class` is written, and does not show in the
+type. On a property shape, each value must be an instance. On a node shape,
+every node that is mapped with it must be, including one given to `from`:
+
+```turtle
+:BookShape
+  a sh:NodeShape ;
+  sh:targetClass bibo:Book ;   # what `all` loads
+  sh:class bibo:Book ;         # what every book is
+  sh:property :Title .
+```
+
+Without `sh:class` here, `BookShape.from` maps any node that has suitable
+properties, and if none is required, any node at all. With two classes, a node
+has to be an instance of both. A type counts, and so does a class above it by
+`rdfs:subClassOf`.
 
 ### Names and paths
 
@@ -353,13 +385,15 @@ If any member is a literal, an enumeration or a list, the union has no name
 to import and is written out where it is used. Beside `sh:property`, an
 `sh:or` is left out of the type, as the doc comment says.
 
-In a union, the mapper uses `sh:targetClass` to distinguish shapes. It
+In a union, the mapper tells shapes apart by `sh:class`, or by
+`sh:targetClass` where a shape has no `sh:class`. It
 takes the member with the closest claim to a value, wherever that member
 is written. A literal of the member's datatype, one of its `sh:in` values
-and a node whose `rdf:type` is its target class come first. Next is a node
-whose type is a subclass of the target class, by `rdfs:subClassOf` in the
-data. Then come a list, a kind of term, a shape with no target class and a
-`Term`, in that order. Of two members with as close a claim, the first is
+and a node whose types are its classes come first. Next is a node with a type
+that is a subclass of one, by `rdfs:subClassOf` in the data. Then come a list,
+a kind of term, a shape with no class and a `Term`, in that order. A node has
+to be an instance of every `sh:class` of a shape, and of any one of its
+target classes. Of two members with as close a claim, the first is
 taken: a node with the types of both, or one whose type is below both, gets
 the shape written first. How far below is not compared.
 

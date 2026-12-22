@@ -4,7 +4,7 @@
 //
 // A node is mapped in full before it is returned: every property, and every
 // node those refer to. What a type claims is checked on the way: cardinality,
-// term kind, datatype, lexical form. Data that does not fit raises a
+// term kind, class, datatype, lexical form. Data that does not fit raises a
 // ShapeError; it never produces a value of the wrong type. Constraints that
 // types cannot express (sh:pattern, ranges, SPARQL) are not checked.
 
@@ -19,10 +19,18 @@ import type {
   UnionShape,
   ValueType,
 } from "../ir.ts";
-import { describeBounds, describeKinds, describeTerm, expected, shapeError } from "./errors.ts";
+import {
+  describeBounds,
+  describeInstance,
+  describeKinds,
+  describeTerm,
+  expected,
+  shapeError,
+} from "./errors.ts";
 import type { Fail, Failed, PathSegment, Result } from "./errors.ts";
 import { literalValue } from "./literals.ts";
 import { follow, isNode, isOfKind, listMembers, sameTerm, termKey } from "./paths.ts";
+import { missing } from "./classes.ts";
 import { choose } from "./unions.ts";
 
 /** What a shape makes of a node: the two fields every such object has, then one per property. */
@@ -172,6 +180,9 @@ export class Mapping {
   }
 
   private fill(entry: Entry): void {
+    const lacking = missing(this.dataset, entry.object.$node, entry.shape.classes);
+    if (lacking.length > 0)
+      this.fail({ entry, path: [] }, notInstance(entry.object.$node, lacking));
     for (const property of entry.shape.properties)
       entry.object[property.name] = this.read(property, { entry, path: [property.name] });
     // Roots share objects, so no caller may change what another one sees.
@@ -215,6 +226,11 @@ export class Mapping {
         if (!isOfKind(term, type.of))
           return fail(`${describeTerm(term)} is not ${describeKinds(type.of)}`);
         return this.convert(term, type.value, place);
+      case "instance": {
+        const lacking = missing(this.dataset, term, type.classes);
+        if (lacking.length > 0) return fail(notInstance(term, lacking));
+        return this.convert(term, type.value, place);
+      }
       case "term":
         return term;
       case "enum": {
@@ -257,6 +273,9 @@ export class Mapping {
     }
   }
 }
+
+const notInstance = (term: Term, classes: readonly string[]) =>
+  `${describeTerm(term)} is not ${describeInstance(classes)}`;
 
 /** Stops the mapping unless what was found is within the bounds. `of` names what was counted. */
 function checkCount(found: number, bounds: Bounds, of: string, fail: Fail): void {

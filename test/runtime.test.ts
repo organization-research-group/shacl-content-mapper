@@ -108,22 +108,24 @@ test("a ShapeError says which node was asked for, and where the value that does 
     path: ["steps", 1],
     message: `WidgetShape.steps[1] of <${EX}w>: "2"^^<http://www.w3.org/2001/XMLSchema#integer> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#string>`,
   });
-  assert.partialDeepStrictEqual(failure(`ex:w ex:maker ex:m . ex:m ex:name "Ada" ; ex:alias 1 .`), {
-    path: ["maker", "ex:alias"],
-    message: `MakerShape["ex:alias"] of <${EX}m>: "1"^^<http://www.w3.org/2001/XMLSchema#integer> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#string> (maker["ex:alias"] of <${EX}w>)`,
-  });
+  assert.partialDeepStrictEqual(
+    failure(`ex:w ex:maker ex:m . ex:m a ex:Maker ; ex:name "Ada" ; ex:alias 1 .`),
+    {
+      path: ["maker", "ex:alias"],
+      message: `MakerShape["ex:alias"] of <${EX}m>: "1"^^<http://www.w3.org/2001/XMLSchema#integer> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#string> (maker["ex:alias"] of <${EX}w>)`,
+    },
+  );
   // A path may start with such a property.
   const [ada, bo] = data(`ex:ada ex:knows ex:bo .`)
     .getQuads(null, null, null, null)
     .flatMap((quad) => [quad.subject, quad.object]);
   assert.ok(ada && bo);
   assert.equal(
-    new ShapeError(ada, {
-      node: bo,
-      shape: "MakerShape",
-      path: ["ex:knows", "fullName"],
-      reason: "none",
-    }).message,
+    new ShapeError(
+      ada,
+      { node: bo, shape: "MakerShape", path: ["ex:knows", "fullName"], reason: "none" },
+      ["fullName"],
+    ).message,
     `MakerShape.fullName of <${EX}bo>: none (["ex:knows"].fullName of <${EX}ada>)`,
   );
   // A blank-node shape has no name.
@@ -873,17 +875,25 @@ test("a value of a class with no one shape is the node: an IRI as a string, a bl
   assert.ok(Thing);
   const thing = (turtle: string) => Thing.from(data(`ex:t ${turtle} .`), `${EX}t`) as any;
 
-  assert.equal(thing(`ex:owner ex:ada`).owner, `${EX}ada`);
-  assert.equal(thing(`ex:owner []`).owner.termType, "BlankNode");
-  // The class is not checked: no shape says what an instance of it is.
+  const ada = ". ex:ada a ex:Agent";
+  assert.equal(thing(`ex:owner ex:ada ${ada}`).owner, `${EX}ada`);
+  assert.equal(thing(`ex:owner [ a ex:Agent ]`).owner.termType, "BlankNode");
+  // No shape says what an instance is, and it has to be one all the same.
+  for (const value of ["ex:ada", "[]", `"Ada"`, "[ a ex:Other ]"])
+    assert.throws(
+      () => thing(`ex:owner ${value}`),
+      /Thing\.owner of <.*t>: \S+ is not an instance of <.*Agent>$/,
+      value,
+    );
+  assert.equal(thing(`ex:named ex:ada ${ada}`).named, `${EX}ada`);
   assert.throws(
-    () => thing(`ex:owner "Ada"`),
-    /Thing\.owner of <.*t>: "Ada"\S* is not an IRI or a blank node$/,
+    () => thing(`ex:named [ a ex:Agent ]`),
+    /Thing\.named of <.*t>: _:\S+ is not an IRI$/,
   );
-  assert.equal(thing(`ex:named ex:ada`).named, `${EX}ada`);
-  assert.throws(() => thing(`ex:named []`), /Thing\.named of <.*t>: _:\S+ is not an IRI$/);
+  // An instance is a node and never a literal, so nothing fits both.
+  assert.throws(() => thing(`ex:nothing "Ada"`), /is not an instance of <.*Agent>$/);
   assert.throws(
-    () => thing(`ex:nothing "Ada"`),
+    () => thing(`ex:nothing ex:ada ${ada}`),
     /is not any kind of term the shape allows, which is none$/,
   );
 });
@@ -1050,4 +1060,78 @@ test("paths yield each reachable node once, and closures terminate on cycles", (
   assert.deepEqual(from("e", "after"), ["e", "f"]);
   // A literal in the middle of a sequence ends that route.
   assert.deepEqual((Node.from(store, `${EX}a`) as any).labelsAhead, []);
+});
+
+test("sh:class on a shape is checked of every node it describes, and of the one that is given", () => {
+  const { Book, Person } = shapes(`
+    ex:Book a sh:NodeShape ; sh:class ex:BookClass ; sh:property [ sh:path ex:author ; sh:node ex:Person ] ;
+      sh:property [ sh:path ex:cover ; sh:node [ sh:class ex:Image ; sh:property [ sh:path ex:width ] ] ] .
+    ex:Person a sh:NodeShape ; sh:class ex:PersonClass, ex:Agent ; sh:property [ sh:path ex:name ; sh:minCount 1 ] .`);
+  assert.ok(Book && Person);
+  const store = data(`
+    ex:book a ex:BookClass ; ex:author ex:ada ; ex:cover [ a ex:Image ] .
+    ex:ada a ex:PersonClass, ex:Agent ; ex:name "Ada" .
+    ex:byNobody a ex:BookClass ; ex:author ex:nobody .
+    ex:plain a ex:BookClass ; ex:cover [ ex:width 3 ] .
+    # One class of the two. Then both, by one class that is below them.
+    ex:half a ex:PersonClass ; ex:name "Half" .
+    ex:poet a ex:Poet ; ex:name "Poet" . ex:Poet rdfs:subClassOf ex:Writer . ex:Writer rdfs:subClassOf ex:PersonClass, ex:Agent .
+    ex:press a ex:Press .`);
+  const failure = (shape: typeof Book, node: string) => {
+    const result = shape.safeFrom(store, EX + node);
+    assert.ok(!result.success, node);
+    const { path, message } = result.errors[0];
+    return [path, message];
+  };
+
+  assert.equal((Book.from(store, `${EX}book`) as any).author[0].name[0].value, "Ada");
+  assert.ok(Person.safeFrom(store, `${EX}poet`).success);
+  assert.deepEqual(failure(Book, "press"), [
+    [],
+    `Book of <${EX}press>: <${EX}press> is not an instance of <${EX}BookClass>`,
+  ]);
+  // One that nothing is said of is told by its class, before the name it does not have.
+  assert.deepEqual(failure(Book, "byNobody"), [
+    ["author"],
+    `Person of <${EX}nobody>: <${EX}nobody> is not an instance of <${EX}PersonClass> and <${EX}Agent> (author of <${EX}byNobody>)`,
+  ]);
+  assert.match(String(failure(Book, "plain")[1]), /^\(anonymous shape\) of _:\S+: .* <.*Image> /);
+  assert.deepEqual(failure(Person, "half"), [
+    [],
+    `Person of <${EX}half>: <${EX}half> is not an instance of <${EX}Agent>`,
+  ]);
+});
+
+test("a union is chosen from by sh:class, and by target class where a shape has none", () => {
+  const { Any, Either } = shapes(`
+    ex:Any a sh:NodeShape ; sh:targetClass ex:Thing ; sh:class ex:Thing ; sh:or ( ex:Both ex:One ex:Loaded ) .
+    # Loads one class and describes another, so the target plays no part.
+    ex:One a sh:NodeShape ; sh:targetClass ex:Loads ; sh:class ex:A .
+    ex:Both a sh:NodeShape ; sh:class ex:A, ex:B .
+    ex:Loaded a sh:NodeShape ; sh:targetClass ex:C, ex:D .
+    ex:Either a sh:NodeShape ; sh:property [ sh:path ex:is ; sh:maxCount 1 ; sh:or ( [ sh:nodeKind sh:IRI ] [ sh:class ex:E ] ex:One ) ] .`);
+  assert.ok(Any && Either);
+  const store = data(`
+    ex:a a ex:Thing, ex:A . ex:ab a ex:Thing, ex:A, ex:B . ex:d a ex:Thing, ex:D .
+    ex:sub a ex:Thing, ex:AB . ex:AB rdfs:subClassOf ex:A, ex:B .
+    ex:b a ex:Thing, ex:B . ex:loads a ex:Thing, ex:Loads . ex:noThing a ex:A .
+    ex:x ex:is ex:a . ex:y ex:is ex:e . ex:e a ex:E, ex:A . ex:z ex:is ex:other .`);
+  const { values, errors } = Any.safeAll(store) as any;
+  assert.deepEqual(
+    Object.fromEntries(values.map((each: any) => [each.$node.value.slice(EX.length), each.$shape])),
+    { a: "One", ab: "Both", d: "Loaded", sub: "Both" },
+  );
+  assert.deepEqual(errors.map((each: ShapeError) => each.root.value.slice(EX.length)).sort(), [
+    "b",
+    "loads",
+  ]);
+  // The class on the union itself is asked for too.
+  assert.throws(
+    () => Any.from(store, `${EX}noThing`),
+    /^ShapeError: Any of <.*noThing>: <.*noThing> is not an instance of <.*Thing>$/,
+  );
+  const is = (node: string) => (Either.from(store, EX + node) as any).is;
+  assert.equal(is("x").$shape, "One");
+  // An instance is a closer claim than an IRI, and of two as close the first is taken.
+  assert.deepEqual([is("y"), is("z")], [`${EX}e`, `${EX}other`]);
 });

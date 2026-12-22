@@ -21,7 +21,8 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 - [ ] `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`
 - [x] `sh:deactivated` on property shapes, including nested ones that would make a value a list
 - [ ] `sh:deactivated` on node shapes
-- [ ] Constraints directly on a node shape (`sh:datatype`, `sh:or`, `sh:in`, … without `sh:property`). Ignored silently
+- [x] `sh:class` directly on a node shape. Every node mapped with the shape is checked, including the one given to `from()`
+- [ ] Other constraints directly on a node shape (`sh:datatype`, `sh:in`, `sh:nodeKind`, …). The shape's doc comment lists them as omitted. For `sh:or` and `sh:xone` see [below](#logical-46)
 
 ### Property shapes and paths (§2.3)
 
@@ -65,7 +66,8 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 - [ ] `xsd:date`, `xsd:time`, `xsd:gYear`, durations as something better than a `Literal`
 - [ ] Integers beyond `Number.MAX_SAFE_INTEGER`
 - [x] `sh:class` maps to the shape when exactly one shape targets the class
-- [x] `sh:class` with zero or multiple target shapes maps to `IRI | BlankNode`, or to the one that `sh:nodeKind` allows. The class itself is not checked
+- [x] `sh:class` with zero or multiple target shapes maps to `IRI | BlankNode`, or to the one that `sh:nodeKind` allows
+- [x] Every value of `sh:class` is checked against `rdf:type` and `rdfs:subClassOf` in the dataset, whatever decides the type. The dataset has to hold those triples
 - [x] `sh:nodeKind`, all six kinds. An IRI becomes a string and a blank node or literal stays an RDF/JS term. The kind narrows the `sh:class` fallback above. With a shape, datatype, list, enumeration or union it adds a kind check to the selected representation
 
 ### Cardinality (§4.2)
@@ -78,7 +80,7 @@ without one it is left out, and the interface gets a `// Skipped:` comment.
 
 - [x] `sh:or` of shapes, datatypes, or both
 - [x] `sh:xone` maps to a union with the same member selection as `sh:or`
-- [x] Union selection tries an exact datatype, enumerated value or direct target class first. Then come inherited classes, lists, node kinds, targetless shapes and finally `Term`. Declaration order breaks ties. A failure in the selected member fails the root
+- [x] Union selection tries an exact datatype, enumerated value or direct class first. A shape's classes are all of its `sh:class`, or without any, one of its `sh:targetClass`. Then come inherited classes, lists, node kinds, targetless shapes and finally `Term`. Declaration order breaks ties. A failure in the selected member fails the root
 - [x] A member of `sh:or` that is a list
 - [x] A named shape that is only an `sh:or` or `sh:xone` of node shapes is a union with a name and the four methods. It may lead back to itself through a property. One that contains itself directly is a `shacl2` error
 - [ ] A name for a union with a literal, enumeration or list among its members. It is written out where it is used
@@ -105,10 +107,9 @@ the type, including extra values of a deciding constraint.
 Use a separate validator for these checks. The mapper may use a constraint
 to choose a representation without testing full conformance.
 
-- **Class and datatype (§4.1).** Class membership, including inferred
-  membership, and bounds on derived integers. The mapper uses target
-  classes to choose objects and represents supported integer types as
-  numbers.
+- **Class and datatype (§4.1).** Class membership inferred by anything but
+  `rdfs:subClassOf`, and bounds on derived integers. The mapper represents
+  supported integer types as numbers.
 - **Value ranges and strings (§§4.3–4.4).** Inclusive and exclusive
   bounds, length limits, patterns, flags, language filters and unique
   language tags.

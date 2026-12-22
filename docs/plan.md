@@ -70,9 +70,12 @@ run the same consumers through the built mapper and Node loader.
   fail through one maker and succeed after a repair. A lowercase label
   still maps despite its pattern.
 - [Orders](../test/acceptance/orders.ts) cover nested properties,
-  nonempty lists, node kinds and the fallback for `sh:class`.
+  nonempty lists, node kinds, and `sh:class` on a shape and on a property
+  whose class no shape targets.
 - [Gears](../test/acceptance/gears.ts) exercise subclasses in batch
   selection and union narrowing.
+- [Readings](../test/acceptance/readings.ts) use a union by its
+  name, as a type, in a list and in another union.
 
 ### 5. Nested properties and list counts
 
@@ -91,9 +94,9 @@ no members to check, while an empty list must meet the minimum.
 `sh:description` starts the generated property comment. All six
 `sh:nodeKind` values are supported. A unique shape targeting the class
 in `sh:class` supplies the type. Otherwise the value is `IRI | BlankNode`,
-narrowed by any node-kind restriction. Class membership remains a separate
-validation concern. So does `sh:hasValue`, which by itself cannot determine
-the other values of an array.
+narrowed by any node-kind restriction. Either way each value must be an
+instance. `sh:hasValue` remains a separate validation concern, since by
+itself it cannot determine the other values of an array.
 
 ### 7. Unions and subclasses
 

@@ -66,13 +66,15 @@ export type ValueType =
   /** `sh:datatype` */
   | { kind: "literal"; datatype: string; as: Representation }
   /**
-   * A term of which only the kind is known: `sh:nodeKind` alone, or `sh:class`
-   * that no shape targets. An IRI is its string. A blank node or a literal is
+   * A term of which only the kind is known: `sh:nodeKind` alone, or beside a
+   * `sh:class` that no shape targets. An IRI is its string. A blank node or a literal is
    * the RDF/JS term.
    */
   | { kind: "nodeKind"; of: NodeKind[] }
   /** `sh:nodeKind` beside another constraint: typed as `value`, and a term of another kind is rejected */
   | { kind: "only"; of: NodeKind[]; value: ValueType }
+  /** `sh:class`: typed as `value`, and a term that is not an instance of every class is rejected */
+  | { kind: "instance"; classes: string[]; value: ValueType }
   /** Any RDF term: nothing narrower could be derived */
   | { kind: "term" }
   /** A node described by a named shape (`sh:node`, a member of `sh:or`, ...) */
@@ -128,6 +130,8 @@ export interface Property {
 
 export interface Shape {
   targetClasses: string[];
+  /** `sh:class` on the shape: what every node it describes is an instance of. */
+  classes: string[];
   properties: Property[];
   /** Property shapes that were left out, with the reason. */
   skipped: string[];

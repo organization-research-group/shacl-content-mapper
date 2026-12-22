@@ -14,7 +14,7 @@ export interface Shape<T> {
   readonly name: string;
   readonly iri: IRI;
   readonly targetClasses: readonly IRI[];
-  /** Maps a node, whatever its type. Throws a `ShapeError` if it, or a node it leads to, does not fit. */
+  /** Maps a node, which need not be a target. Its class matters only if the shape has `sh:class`. Throws a `ShapeError` if it, or a node it leads to, does not fit. */
   from(dataset: DatasetCore, node: Term | IRI): T;
   /** Maps every node whose `rdf:type` is one of the target classes. Throws the `ShapeError` of the first that does not fit. */
   all(dataset: DatasetCore): T[];

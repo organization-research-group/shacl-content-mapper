@@ -236,9 +236,7 @@ test("a constraint that did not decide the type is named in the doc comment", ()
   const { text } = transformed(`
     ex:S a sh:NodeShape ; sh:property [ sh:path ex:p ; sh:node ex:S ; sh:class ex:C ; sh:minLength 1 ] .`);
   assert.ok(
-    text.includes(
-      "/** <http://example.org/p>. Not expressed in this type: sh:class, sh:minLength */",
-    ),
+    text.includes("/** <http://example.org/p>. Not expressed in this type: sh:minLength */"),
     text,
   );
 });

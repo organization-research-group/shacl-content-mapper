@@ -4,6 +4,10 @@
 TypeScript type.** Check each mapped property, including nested objects and list members,
 before returning the root. A bad publisher fails the book even if the caller only reads its title.
 
+The mapper establishes the identity and structure of the objects it returns. It checks class
+membership, cardinality, node kinds and the constraints needed to construct their TypeScript
+representations. A separate validator establishes conformance to the complete shapes graph.
+
 `from`, `all`, `safeFrom` and `safeAll` make the same checks. They differ in which roots they
 map and how they report failures. Follow SHACL semantics wherever possible and document
 differences in [coverage](docs/coverage.md). Mapping success makes no claim about SHACL

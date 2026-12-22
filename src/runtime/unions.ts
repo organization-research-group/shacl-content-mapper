@@ -3,13 +3,14 @@
 import type { DatasetCore, Term } from "@rdfjs/types";
 import { shapeOf } from "../ir.ts";
 import type { Model, Shape as ShapeModel, ValueType } from "../ir.ts";
-import { FIRST, SUBCLASS_OF, TYPE, follow, isNil, isNode, isOfKind, sameTerm } from "./paths.ts";
+import { ofAll, ofAny } from "./classes.ts";
+import { FIRST, follow, isNil, isNode, isOfKind, sameTerm } from "./paths.ts";
 
 /**
  * The ways a union member can claim a term, from the closest. A literal of the
- * member's datatype, one of its enumerated values or a node whose type is its
- * target class is exact. A node whose type is a subclass of the target class
- * is inherited. The rest say less each: that the term is a list, a kind of
+ * member's datatype, one of its enumerated values or a node whose types are the
+ * member's classes is exact. A node with a type that is a subclass of one is
+ * inherited. The rest say less each: that the term is a list, a kind of
  * term, a node, or nothing at all.
  */
 const FITS = ["exact", "inherited", "list", "kind", "node", "anything"] as const;
@@ -33,8 +34,9 @@ export function choose(
 
 /**
  * How a union member claims a term, if it does, judged without reading the
- * term's properties. Shapes are told apart by target class, the only cheap
- * signal. A shape without one claims any node.
+ * term's properties. Shapes are told apart by class, the only cheap signal:
+ * every `sh:class`, or without any, one of the target classes. A shape with
+ * neither claims any node.
  */
 function fit(model: Model, dataset: DatasetCore, term: Term, type: ValueType): Fit | undefined {
   const when = (claims: boolean, fit: Fit) => (claims ? fit : undefined);
@@ -45,6 +47,8 @@ function fit(model: Model, dataset: DatasetCore, term: Term, type: ValueType): F
       return when(isOfKind(term, type.of), "kind");
     case "only":
       return isOfKind(term, type.of) ? fit(model, dataset, term, type.value) : undefined;
+    case "instance":
+      return fit(model, dataset, term, type.value) && ofAll(dataset, term, type.classes);
     case "term":
       return "anything";
     case "enum":
@@ -59,25 +63,19 @@ function fit(model: Model, dataset: DatasetCore, term: Term, type: ValueType): F
     case "shape":
     case "inline": {
       const { union, shape } = shapeOf(model, type);
-      return union ? fit(model, dataset, term, union.value) : targetFit(term, shape, dataset);
+      return union ? fit(model, dataset, term, union.value) : classFit(term, shape, dataset);
     }
     case "undescribed":
       return undefined;
   }
 }
 
-function targetFit(
+function classFit(
   term: Term,
-  { targetClasses }: ShapeModel,
+  { classes, targetClasses }: ShapeModel,
   dataset: DatasetCore,
 ): Fit | undefined {
   if (!isNode(term)) return undefined;
-  if (targetClasses.length === 0) return "node";
-  // A class is an IRI. A literal that spells one is not it.
-  const targeted = (classes: Term[]) =>
-    classes.some((cls) => cls.termType === "NamedNode" && targetClasses.includes(cls.value));
-  const types = follow(dataset, TYPE, [term]);
-  if (targeted(types)) return "exact";
-  const above = follow(dataset, { kind: "oneOrMore", path: SUBCLASS_OF }, types);
-  return targeted(above) ? "inherited" : undefined;
+  if (classes.length > 0) return ofAll(dataset, term, classes);
+  return targetClasses.length > 0 ? ofAny(dataset, term, targetClasses) : "node";
 }

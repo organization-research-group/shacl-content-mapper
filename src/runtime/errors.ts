@@ -14,7 +14,7 @@ interface Cause {
   readonly node: Term;
   /** The shape that describes `node`: its name, or `null` for a blank-node shape. */
   readonly shape: string | null;
-  /** The way to the value from the node that was to be mapped. It ends in a property of `node`, or a list position in one. */
+  /** The way to the value from the node that was to be mapped. It ends in a property of `node`, in a list position in one, or at `node`. */
   readonly path: readonly PathSegment[];
   readonly reason: string;
 }
@@ -29,9 +29,9 @@ export class ShapeError extends Error implements Cause {
   readonly path: readonly PathSegment[];
   readonly reason: string;
 
-  constructor(root: Term, { node, shape, path, reason }: Cause) {
+  /** `own` is the end of the path that starts at `node`. It is empty where the node itself is at fault. */
+  constructor(root: Term, { node, shape, path, reason }: Cause, own: readonly PathSegment[]) {
     // What is wrong is said from the node that has the value, then from the root where that is another.
-    const own = path.slice(path.map((segment) => typeof segment).lastIndexOf("string"));
     const from =
       own.length < path.length
         ? ` (${pathText(path).replace(/^\./, "")} of ${describeTerm(root)})`
@@ -59,7 +59,7 @@ export interface MappingResult<T> {
 
 /** Why a shape cannot map a node. */
 export interface Failed {
-  /** From the node to a value of its own that does not fit, or else to the node that `next` is about. */
+  /** From the node to a value of its own that does not fit, or else to the node that `next` is about. Empty if it is the node that does not. */
   readonly path: readonly PathSegment[];
   /** Why the node that the path leads to cannot be mapped, where that is what is wrong. */
   readonly next?: Failed;
@@ -69,8 +69,12 @@ export interface Failed {
 
 export function shapeError(root: Term, failed: Failed): ShapeError {
   const path: PathSegment[] = [];
-  for (let each: Failed | undefined = failed; each; each = each.next) path.push(...each.path);
-  return new ShapeError(root, { ...failed.flaw, path });
+  let own: readonly PathSegment[] = [];
+  for (let each: Failed | undefined = failed; each; each = each.next) {
+    own = each.path;
+    path.push(...own);
+  }
+  return new ShapeError(root, { ...failed.flaw, path }, own);
 }
 
 /** Stops the mapping: a value of the property being read does not fit. */
@@ -102,10 +106,13 @@ export const describeKinds = (kinds: readonly NodeKind[]) =>
   kinds.map((kind) => KIND_NAMES[kind]).join(" or ") ||
   "any kind of term the shape allows, which is none";
 
-function describeTargets({ targetClasses }: ShapeModel): string {
-  return targetClasses.length > 0
-    ? ` (an instance of ${targetClasses.map((cls) => `<${cls}>`).join(" or ")})`
-    : "";
+/** `an instance of <A> and <B>` */
+export const describeInstance = (classes: readonly string[], conjunction: "and" | "or" = "and") =>
+  `an instance of ${classes.map((cls) => `<${cls}>`).join(` ${conjunction} `)}`;
+
+function describeClasses({ classes, targetClasses }: ShapeModel): string {
+  if (classes.length > 0) return ` (${describeInstance(classes)})`;
+  return targetClasses.length > 0 ? ` (${describeInstance(targetClasses, "or")})` : "";
 }
 
 /** `at least 2 value(s)`, where `of` names what is counted. */
@@ -124,6 +131,13 @@ export function expected(model: Model, type: ValueType): string {
       return describeKinds(type.of);
     case "only":
       return `${describeKinds(type.of)} that is ${expected(model, type.value)}`;
+    case "instance": {
+      const instance = describeInstance(type.classes);
+      // An instance is a node, so that is said only where the value is more.
+      return type.value.kind === "nodeKind"
+        ? instance
+        : `${expected(model, type.value)} that is ${instance}`;
+    }
     case "term":
       return "a term";
     case "enum":
@@ -136,7 +150,7 @@ export function expected(model: Model, type: ValueType): string {
     case "inline": {
       const { union, shape, name } = shapeOf(model, type);
       if (union) return expected(model, union.value);
-      return `a node for ${name ?? "an anonymous shape"}${describeTargets(shape)}`;
+      return `a node for ${name ?? "an anonymous shape"}${describeClasses(shape)}`;
     }
     case "undescribed":
       return `a node for <${type.iri}>, which the shapes file does not describe`;

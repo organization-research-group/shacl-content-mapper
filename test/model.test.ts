@@ -11,6 +11,12 @@ import { EX, model, objectShape, parse, PREFIXES } from "./helpers.ts";
 const small = buildModel(
   parse(readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8")),
 );
+/** What `sh:class` makes of a type: the same, for the instances of the classes. */
+const instance = (value: ValueType, ...classes: string[]): ValueType => ({
+  kind: "instance",
+  classes: classes.map((cls) => EX + cls),
+  value,
+});
 const widget = objectShape(small.shapes, "WidgetShape");
 assert.ok(widget);
 const property = (name: string): Property => {
@@ -211,7 +217,7 @@ test("shapes are referenced by name, or embedded when they are blank nodes", () 
   );
   assert.deepEqual(
     property("maker").value,
-    { kind: "shape", name: "MakerShape" },
+    instance({ kind: "shape", name: "MakerShape" as ShapeName }, "Maker"),
     "sh:class with one shape targeting it",
   );
   const origin = property("origin").value;
@@ -332,11 +338,11 @@ test("a constraint that did not decide the value type is recorded", () => {
     each.untyped,
   ]);
   assert.deepEqual(untyped, [
-    ["shape", ["sh:class"]],
+    ["instance", []],
     ["shape", ["sh:datatype", "sh:in", "sh:xone"]],
     ["list", ["sh:node"]],
     ["only", []],
-    ["nodeKind", []],
+    ["instance", []],
   ]);
 });
 
@@ -345,7 +351,7 @@ test("constraints left out are recorded wherever they are written", () => {
     ex:S a sh:NodeShape ;
       sh:property [ sh:path ex:a ; sh:node ex:S, ex:T ] ;
       sh:property [ sh:path ex:b ; sh:node ex:S, ex:Typo ] ;
-      sh:property [ sh:path ex:c ; sh:or ( [ sh:node ex:S ; sh:class ex:C ] ex:T ) ] ;
+      sh:property [ sh:path ex:c ; sh:or ( [ sh:node ex:S ; sh:class ex:C ; sh:minLength 1 ] ex:T ) ] ;
       sh:property [ sh:path ex:d ;
         sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:node ex:S ; sh:pattern "x" ] ] .
     ex:T a sh:NodeShape ; sh:property [ sh:path ex:e ; sh:pattern "x" ] .`);
@@ -357,7 +363,7 @@ test("constraints left out are recorded wherever they are written", () => {
       // The one that is not described is used, so that tsc reports it.
       ["undescribed", ["sh:node"]],
       // sh:pattern is on a property of ex:T, whose own doc comment names it.
-      ["union", ["sh:class"]],
+      ["union", ["sh:minLength"]],
       ["list", ["sh:pattern"]],
     ],
   );
@@ -500,13 +506,13 @@ test("sh:class is the one shape that targets the class, and otherwise a node of 
   assert.deepEqual(
     objectShape(shapes, "S").properties.map((each) => [each.name, each.value, each.untyped]),
     [
-      ["one", { kind: "shape", name: "S" }, []],
-      ["none", { kind: "nodeKind", of: ["NamedNode", "BlankNode"] }, []],
-      ["two", { kind: "nodeKind", of: ["NamedNode", "BlankNode"] }, []],
+      ["one", instance({ kind: "shape", name: "S" as ShapeName }, "One"), []],
+      ["none", instance({ kind: "nodeKind", of: ["NamedNode", "BlankNode"] }, "None"), []],
+      ["two", instance({ kind: "nodeKind", of: ["NamedNode", "BlankNode"] }, "Two"), []],
       // sh:nodeKind narrows what the class leaves open.
-      ["named", { kind: "nodeKind", of: ["NamedNode"] }, []],
-      ["blank", { kind: "nodeKind", of: ["BlankNode"] }, []],
-      ["neither", { kind: "nodeKind", of: [] }, []],
+      ["named", instance({ kind: "nodeKind", of: ["NamedNode"] }, "None"), []],
+      ["blank", instance({ kind: "nodeKind", of: ["BlankNode"] }, "Two"), []],
+      ["neither", instance({ kind: "nodeKind", of: [] }, "None"), []],
     ],
   );
 });
@@ -529,9 +535,9 @@ test("a shape that is also a class targets itself, for sh:class as for its own i
   assert.deepEqual(
     objectShape(shapes, "Team").properties.map((each) => each.value),
     [
-      { kind: "shape", name: "Person" },
-      { kind: "shape", name: "Group" },
-      { kind: "nodeKind", of: ["NamedNode", "BlankNode"] },
+      instance({ kind: "shape", name: "Person" as ShapeName }, "Person"),
+      instance({ kind: "shape", name: "Group" as ShapeName }, "Group"),
+      instance({ kind: "nodeKind", of: ["NamedNode", "BlankNode"] }, "Place"),
     ],
   );
 });
@@ -544,8 +550,12 @@ test("a class is an IRI, so a literal that spells one names no class", () => {
       sh:property [ sh:path ex:guest ; sh:class "http://example.org/PersonClass" ] .`);
   assert.deepEqual(objectShape(shapes, "Person").targetClasses, ["http://example.org/PersonClass"]);
   assert.deepEqual(
-    objectShape(shapes, "Team").properties.map((each) => each.value.kind),
-    ["shape", "nodeKind"],
+    objectShape(shapes, "Team").properties.map((each) => [each.value.kind, each.untyped]),
+    [
+      ["instance", []],
+      // No node is an instance of a literal, so it is not checked, and the doc comment says so.
+      ["nodeKind", ["sh:class"]],
+    ],
   );
 });
 
@@ -568,8 +578,35 @@ test("sh:nodeKind beside another constraint is kept with it", () => {
         value: { kind: "union", members: [s, { kind: "shape", name: "T" }] },
       },
       { kind: "only", of: ["NamedNode", "BlankNode"], value: s },
-      { kind: "nodeKind", of: ["NamedNode"] },
+      instance({ kind: "nodeKind", of: ["NamedNode"] }, "Unshaped"),
     ],
+  );
+});
+
+test("sh:class is kept wherever it is written, with every class in order", () => {
+  const { shapes } = model(`
+    ex:S a sh:NodeShape ; sh:targetClass ex:T ; sh:class ex:B, ex:A ;
+      sh:property [ sh:path ex:p ; sh:node ex:S ; sh:class ex:D, ex:C ; sh:nodeKind sh:IRI ] ;
+      sh:property [ sh:path ex:q ; sh:node [ sh:class ex:A ; sh:property [ sh:path ex:r ] ] ] .
+    ex:U a sh:NodeShape ; sh:class ex:A ; sh:or ( ex:S ) .`);
+  const s = objectShape(shapes, "S");
+  assert.deepEqual([s.classes, s.untyped], [[`${EX}B`, `${EX}A`], []]);
+  assert.deepEqual(
+    s.properties[0]?.value,
+    instance(
+      { kind: "only", of: ["NamedNode"], value: { kind: "shape", name: "S" as ShapeName } },
+      "D",
+      "C",
+    ),
+  );
+  assert.partialDeepStrictEqual(s.properties[1]?.value, {
+    kind: "inline",
+    shape: { classes: [`${EX}A`] },
+  });
+  const u = shapes["U" as ShapeName];
+  assert.deepEqual(
+    u?.kind === "union" && u.value,
+    instance({ kind: "shape", name: "S" as ShapeName }, "A"),
   );
 });
 

@@ -91,6 +91,16 @@ export function declarations({ content, nodeRange, objectRange }: ParsedTurtle, 
     const line = range ? ` (line ${content.slice(0, range.start).split(/\r\n|\r|\n/).length})` : "";
     return new SchemaError(message + line, range);
   }
+  /** The classes that `sh:class` names, in the order they are written. */
+  const classes = (node: Term): string[] =>
+    objects(node, SH + "class")
+      .filter((cls) => cls.termType === "NamedNode")
+      .sort(
+        (a, b) =>
+          position(objectRange(node, SH + "class", a)) -
+          position(objectRange(node, SH + "class", b)),
+      )
+      .map((cls) => cls.value);
   /** The values of a constraint that count. */
   const values = (node: Term, predicate: string) =>
     predicate === SH + "property" ? properties(node) : objects(node, predicate);
@@ -169,6 +179,7 @@ export function declarations({ content, nodeRange, objectRange }: ParsedTurtle, 
   return {
     properties,
     counts,
+    classes,
     values,
     isNodeShape,
     targetClasses,

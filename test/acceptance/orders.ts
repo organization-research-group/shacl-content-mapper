@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Parser, Store } from "n3";
-import { OrderShape } from "./orders.shapes.ttl";
+import { InvoiceShape, OrderShape } from "./orders.shapes.ttl";
 
 const EX = "http://example.org/";
 const data = (turtle: string) => new Store(new Parser().parse(`@prefix ex: <${EX}> .\n${turtle}`));
@@ -62,11 +62,21 @@ test("a value typed by its node kind is told apart before it is used", () => {
 test("an instance of a class that no shape targets is an IRI or a blank node", () => {
   const customer = (turtle: string) =>
     OrderShape.from(data(`ex:o ex:lines ( "bolt" ) ; ex:customer ${turtle} .`), `${EX}o`).customer;
-  const named = customer("ex:ada");
+  const named = customer("ex:ada . ex:ada a ex:Customer");
   // Only an IRI is a string, so this is checked before it is used as one.
   const iri: string | undefined = typeof named === "string" ? named : undefined;
   assert.equal(iri, `${EX}ada`);
-  const blank = customer("[]");
+  const blank = customer("[ a ex:Customer ]");
   assert.ok(typeof blank === "object");
   assert.equal(blank.termType, "BlankNode");
+  assert.throws(() => customer("ex:ada"), /<.*ada> is not an instance of <.*Customer>$/);
+});
+
+test("sh:class on a shape is asked of a node that is given, which need not be a target", () => {
+  const store = data(`ex:i a ex:Invoice ; ex:total 3 . ex:o a ex:Order ; ex:total 3 .`);
+  assert.equal(InvoiceShape.from(store, `${EX}i`).total, 3);
+  const order = InvoiceShape.safeFrom(store, `${EX}o`);
+  assert.ok(!order.success);
+  assert.deepEqual([order.errors[0].path, order.errors[0].shape], [[], "InvoiceShape"]);
+  assert.deepEqual(InvoiceShape.all(store), []);
 });

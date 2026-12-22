@@ -8,6 +8,7 @@
 //   selectConstraint    which of the constraints decides the type
 //   typeFromConstraint  the type that one gives
 //   applyNodeKind       what `sh:nodeKind` makes of that type
+//                       (`sh:class` is then checked beside whatever it is)
 //   omittedConstraints  the constraints that the type does not express
 //
 // The second step calls back into `reference`, `shapeBody` and
@@ -159,6 +160,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
         label: object(node, RDFS + "label")?.value,
         source: nodeRange(node),
         targetClasses: declared.targetClasses(node),
+        classes: declared.classes(node),
         untyped: [],
       };
       // Registered before what is in it is built, so recursive shapes resolve.
@@ -187,7 +189,11 @@ export function buildModel(turtle: ParsedTurtle): Model {
 
   /** What a shape with properties says beside them that its type does not express. */
   const omittedFromObject = (node: Term) =>
-    sorted(omittedConstraints(node, { by: "properties" }, OF_SHAPE));
+    sorted(omittedConstraints(node, { by: "properties" }, [...OF_SHAPE, ...classRead(node)]));
+
+  /** `class`, if each value of `sh:class` is one. Any other value cannot be checked, so it is left among the omitted. */
+  const classRead = (node: Term) =>
+    declared.classes(node).length === objects(node, SH + "class").length ? ["class"] : [];
 
   /** Whether a shape is an `sh:or` or `sh:xone` and nothing more. With properties it is an object. */
   function isUnion(node: Term): boolean {
@@ -244,6 +250,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
     const settled = propertyNames(read.flatMap((each) => ("skipped" in each ? [] : [each])));
     return {
       targetClasses: declared.targetClasses(node),
+      classes: declared.classes(node),
       properties: settled.map(property),
       skipped: read.flatMap((each) => ("skipped" in each ? [each.skipped] : [])),
     };
@@ -273,13 +280,19 @@ export function buildModel(turtle: ParsedTurtle): Model {
       const selected = selectConstraint(node);
       // A node kind that SHACL does not define is not checked, so it is left among the omitted.
       const nodeKinds = NODE_KINDS.get(object(node, SH + "nodeKind")?.value ?? "");
-      const own = omittedConstraints(node, selected, nodeKinds ? [...read, "nodeKind"] : read);
+      const own = omittedConstraints(node, selected, [
+        ...read,
+        ...(nodeKinds ? ["nodeKind"] : []),
+        ...classRead(node),
+      ]);
       // With no constraint to decide it, a value is any term.
       const { type, omitted } = selected
         ? typeFromConstraint(node, selected)
         : exactly({ kind: "term" });
+      const value = nodeKinds ? applyNodeKind(type, nodeKinds) : type;
+      const classes = declared.classes(node);
       return {
-        type: nodeKinds ? applyNodeKind(type, nodeKinds) : type,
+        type: classes.length > 0 ? { kind: "instance", classes, value } : value,
         omitted: [...own, ...omitted],
       };
     });
@@ -411,6 +424,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
 function standsFor(model: Model, type: ValueType, found = new Set<ShapeName>()): Set<ShapeName> {
   switch (type.kind) {
     case "only":
+    case "instance":
       return standsFor(model, type.value, found);
     case "union":
       for (const member of type.members) standsFor(model, member, found);
@@ -457,6 +471,9 @@ function consumedCount(selected: Deciding, predicate: string): number {
     case "members":
       // The property shape that types the members, and no other.
       return predicate === SH + "property" ? 1 : 0;
+    case "class":
+      // Every class is checked, so `classRead` accounts for them all.
+      return 0;
     default:
       // Only one value of the deciding predicate is used.
       return predicate === SH + selected.by ? 1 : 0;

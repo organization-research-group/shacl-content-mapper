@@ -125,7 +125,7 @@ function nonEmptyArrayOf(element: ValueType, type: Fragment): Fragment {
 }
 
 function isCompound(type: ValueType): boolean {
-  if (type.kind === "only") return isCompound(type.value);
+  if (type.kind === "only" || type.kind === "instance") return isCompound(type.value);
   if (type.kind === "nodeKind") return type.of.length > 1;
   return type.kind === "union" || type.kind === "enum" || type.kind === "list";
 }
@@ -138,7 +138,8 @@ function typeOf(value: ValueType, indent: string): Fragment {
     case "nodeKind":
       return out.add(value.of.map((each) => NODE_KIND_TYPES[each]).join(" | ") || "never");
     case "only":
-      // The type has no way to say what kind of term a node is.
+    case "instance":
+      // The type has no way to say what kind of term a node is, or of what class.
       return typeOf(value.value, indent);
     case "term":
       return out.add("$rt.Term");

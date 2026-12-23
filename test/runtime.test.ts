@@ -1230,3 +1230,20 @@ test("each root has every error it leads to, through a cycle and what other root
     ["part.part.label", "a"],
   ]);
 });
+
+test("a count beside a shared property shape is checked on its property", () => {
+  const { BookShape } = shapes(`
+    ex:Author sh:path ex:author ; sh:datatype xsd:string .
+    ex:BookShape a sh:NodeShape ; sh:targetClass ex:Book ;
+      sh:property ex:Author , [ sh:path ex:author ; sh:minCount 1 ; sh:maxCount 1 ] .`);
+  const store = data(`ex:a a ex:Book ; ex:author "Ada" . ex:b a ex:Book .`);
+  const { values, errors } = BookShape!.safeAll(store);
+  assert.deepEqual(
+    values.map((book: any) => ({ ...book, $node: undefined })),
+    [{ $shape: "BookShape", $node: undefined, author: "Ada" }],
+  );
+  assert.deepEqual(
+    errors.map(({ path, reason }) => [path, reason]),
+    [[["author"], "expected exactly 1 value(s), found 0"]],
+  );
+});

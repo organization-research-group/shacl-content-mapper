@@ -12,8 +12,8 @@ and [current coverage](coverage.md).
 
 The mapping work, the compiler and runtime reorganization and both parts of the
 [ORG website experiment](#phase-2-org-website-experiment-complete) are complete.
-**Next up** is what the second part found missing: one property from two property
-shapes with the same path.
+A count beside a shared property shape, which the second part found missing,
+is read as part of it.
 
 ## Phase 1. Mapping and types (complete)
 

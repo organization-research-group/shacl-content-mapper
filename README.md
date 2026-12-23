@@ -352,6 +352,14 @@ the prefix renames the property. A predicate written as `<...>` is named by
 the IRI. Property shapes with the same path are told apart by a number:
 `title` and `title2`.
 
+SHACL applies every property shape on a path to the same values, so the counts
+of each hold for all of them. One that only counts is no property itself, and
+needs no name. This makes the shared `:AuthorList` required in one shape:
+
+```turtle
+sh:property :AuthorList , [ sh:path bibo:authorList ; sh:minCount 1 ]
+```
+
 ### Lists
 
 Paths yield sets, so they cannot keep the order of an RDF list. A list is

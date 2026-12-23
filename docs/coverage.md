@@ -27,6 +27,8 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 ### Property shapes and paths (§2.3)
 
 - [x] `sh:property` with named (shared) and inline property shapes
+- [x] The counts of every property shape on a path hold for each property on that path, and for the members of a list. A property shape with only a path and counts is no property itself
+- [ ] Other property shapes that share a path, as one property. Each is a property of its own, with a number
 - [x] `sh:property` inside a property shape. The values are objects with those properties, where no other constraint decides the type
 - [x] Predicate paths
 - [x] Inverse paths

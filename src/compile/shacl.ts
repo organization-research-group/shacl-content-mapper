@@ -96,6 +96,8 @@ const INERT = [
 ];
 /** What is read of a property shape beside its value type: where its values are, and how many there may be. */
 const OF_PROPERTY = ["path", "minCount", "maxCount"];
+/** What a property shape may have beside its path and counts, and still say nothing else of its values. */
+const OF_COUNT = [...OF_PROPERTY, "message", "severity", "order", "group"];
 /** What is not a constraint on the nodes of a named shape: how they are found, and what `sh:closed` leaves alone. */
 const OF_SHAPE = [
   "targetClass",
@@ -239,30 +241,76 @@ export function buildModel(turtle: ParsedTurtle): Model {
 
   /** The properties of a shape, in the order they are written, and the property shapes left out. */
   function shapeBody(node: Term): Shape {
-    const read = declared
+    const written = declared
       .properties(node)
       .sort(
         (a, b) =>
           position(objectRange(node, SH + "property", a)) -
           position(objectRange(node, SH + "property", b)),
-      )
-      .map(declared.candidate);
-    const settled = propertyNames(read.flatMap((each) => ("skipped" in each ? [] : [each])));
+      );
+    const counted: Counted[] = [];
+    const skipped: string[] = [];
+    for (const propertyShape of written) {
+      const { describing, bounds } = together(propertyShape, written);
+      const candidate = declared.candidate(propertyShape);
+      if (describing.includes(propertyShape)) {
+        if ("skipped" in candidate) skipped.push(candidate.skipped);
+        else counted.push({ ...candidate, bounds });
+      } else if ("skipped" in candidate && describing.every(isSkipped)) {
+        // Its counts are on no property.
+        skipped.push(candidate.skipped);
+      }
+    }
     return {
       targetClasses: declared.targetClasses(node),
       classes: declared.classes(node),
-      properties: settled.map(property),
-      skipped: read.flatMap((each) => ("skipped" in each ? [each.skipped] : [])),
+      properties: propertyNames(counted).map(property),
+      skipped,
     };
   }
 
+  const isSkipped = (propertyShape: Term) => "skipped" in declared.candidate(propertyShape);
+
+  /**
+   * What the property shapes with the path of `propertyShape` say together.
+   * SHACL applies each of them to the same values, so the counts of one bound
+   * them all. One that only counts, as in
+   * `sh:property :Author , [ sh:path ex:author ; sh:minCount 1 ]`, describes
+   * nothing itself. If they all only count, the first stands for them.
+   */
+  function together(propertyShape: Term, among: readonly Term[]): Together {
+    const own = pathOf(propertyShape);
+    const others = among.filter((each) => {
+      const other = pathOf(each);
+      return each !== propertyShape && own && other && samePath(own, other);
+    });
+    const onPath = among.filter((each) => each === propertyShape || others.includes(each));
+    const describing = onPath.filter((each) => !onlyCounts(each));
+    return {
+      describing: describing.length > 0 ? describing : onPath.slice(0, 1),
+      counting: onPath.filter(onlyCounts),
+      bounds: others.map(declared.counts).reduce(narrower, declared.counts(propertyShape)),
+    };
+  }
+
+  function pathOf(propertyShape: Term): Path | undefined {
+    const node = object(propertyShape, SH + "path");
+    return node && path(node);
+  }
+
+  /** Whether a property shape says how many values its path has, and nothing of what they are. */
+  const onlyCounts = (node: Term) =>
+    predicates(node).every(
+      (each) => each === RDF + "type" || OF_COUNT.some((local) => each === SH + local),
+    );
+
   /** The property that a candidate becomes under the name it ended up with. */
-  function property({ propertyShape, path, name, source }: Candidate): Property {
+  function property({ propertyShape, path, name, source, bounds }: Counted): Property {
     const { type, omitted } = describeValue(propertyShape, OF_PROPERTY);
     return {
       name,
       path,
-      cardinality: cardinality(declared.counts(propertyShape)),
+      cardinality: cardinality(bounds),
       value: type,
       description: object(propertyShape, SH + "description")?.value,
       untyped: sorted(omitted),
@@ -305,11 +353,13 @@ export function buildModel(turtle: ParsedTurtle): Model {
   function selectConstraint(node: Term): Deciding | undefined {
     const nested = declared.properties(node);
     // Paths yield sets, so a list is recognised by its shape and read in order.
-    const members = nested.find((each) => {
-      const nestedPath = object(each, SH + "path");
-      return nestedPath && samePath(path(nestedPath), LIST_MEMBERS);
-    });
-    if (members) return { by: "members", constraint: members };
+    const onMembers = nested.find((each) => samePath(pathOf(each), LIST_MEMBERS));
+    if (onMembers) {
+      const { describing, counting, bounds } = together(onMembers, nested);
+      const constraint = describing[0] ?? onMembers;
+      const read = new Set([constraint, ...counting]).size;
+      return { by: "members", constraint, bounds, read };
+    }
     const shapes = objects(node, SH + "node");
     // One that is not described comes first, so that it is reported.
     const shape = shapes.find(declared.isUndescribed) ?? shapes[0];
@@ -351,15 +401,12 @@ export function buildModel(turtle: ParsedTurtle): Model {
   function typeFromConstraint(node: Term, selected: Deciding): Described {
     // Every nested property shape that is in force, as one anonymous shape.
     if (selected.by === "properties") return exactly({ kind: "inline", shape: shapeBody(node) });
+    if (selected.by === "members") {
+      const { type: member, omitted } = describeValue(selected.constraint, OF_PROPERTY);
+      return { type: { kind: "list", member, ...selected.bounds }, omitted };
+    }
     const { by, constraint } = selected;
     switch (by) {
-      case "members": {
-        const member = describeValue(constraint, OF_PROPERTY);
-        return {
-          type: { kind: "list", member: member.type, ...declared.counts(constraint) },
-          omitted: member.omitted,
-        };
-      }
       case "node": {
         const missing = undescribed(constraint, objectRange(node, SH + "node", constraint));
         return missing ? exactly(missing) : reference(constraint);
@@ -456,7 +503,9 @@ function enumValue(term: Term): EnumValue[] {
 
 /** The constraint that decides a value type. `properties` stands for every nested property shape together. */
 type Deciding =
-  | { by: "members" | "node" | "or" | "xone" | "in" | "datatype" | "class"; constraint: Term }
+  /** The property shape that types the members of a list, the counts of all that are on them, and how many of those are read. */
+  | { by: "members"; constraint: Term; bounds: Bounds; read: number }
+  | { by: "node" | "or" | "xone" | "in" | "datatype" | "class"; constraint: Term }
   | { by: "properties" };
 
 /**
@@ -469,8 +518,8 @@ function consumedCount(selected: Deciding, predicate: string): number {
       // All of them make up the one inline shape.
       return predicate === SH + "property" ? Infinity : 0;
     case "members":
-      // The property shape that types the members, and no other.
-      return predicate === SH + "property" ? 1 : 0;
+      // The property shape that types the members, and those that only count them.
+      return predicate === SH + "property" ? selected.read : 0;
     case "class":
       // Every class is checked, so `classRead` accounts for them all.
       return 0;
@@ -497,6 +546,16 @@ function applyNodeKind(type: ValueType, kinds: NodeKind[]): ValueType {
   }
 }
 
+/** A candidate with the counts of every property shape on its path. */
+type Counted = Candidate & { bounds: Bounds };
+
+/** The property shapes on one path: those that describe its values, those that only count them, and the counts of all. */
+interface Together {
+  describing: Term[];
+  counting: Term[];
+  bounds: Bounds;
+}
+
 /** A value type, and the `sh:` constraints written beside it that it leaves out. */
 interface Described {
   type: ValueType;
@@ -508,6 +567,12 @@ const sorted = (omitted: readonly string[]) => [...new Set(omitted)].sort();
 
 /** Stands among the omitted constraints for one that contains itself. */
 const RECURSIVE = "a constraint that refers to itself";
+
+/** The counts that two property shapes allow together. */
+const narrower = (a: Bounds, b: Bounds): Bounds => ({
+  min: Math.max(a.min, b.min),
+  max: a.max === null || b.max === null ? (a.max ?? b.max) : Math.min(a.max, b.max),
+});
 
 function cardinality(bounds: Bounds): Cardinality {
   if (bounds.max === 1 && bounds.min === 1) return { kind: "one" };

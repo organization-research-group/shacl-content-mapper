@@ -280,7 +280,8 @@ test("properties with the same local name are named by the predicate as written"
     [dc, schema, ["dcTitle", "http://example.org/dcTitle"]],
   );
   // The same path twice is left to a number, and only another path makes the name give way.
-  const twice = `[ sh:path dc:title ] , [ sh:path dc:title ]`;
+  const literal = `[ sh:path dc:title ; sh:nodeKind sh:Literal ]`;
+  const twice = `${literal} , ${literal}`;
   assert.deepEqual(names(twice), [
     ["title", dc[1]],
     ["title2", dc[1]],
@@ -302,11 +303,113 @@ test("properties with the same local name are named by the predicate as written"
     ["title", dc[1]],
     ["title3", dc[1]],
   ]);
-  assert.deepEqual(names(`[ sh:path dc:title ] , [ sh:path dc:title2 ] , [ sh:path dc:title ]`), [
+  assert.deepEqual(names(`${literal} , [ sh:path dc:title2 ] , ${literal}`), [
     ["title", dc[1]],
     title2,
     ["title3", dc[1]],
   ]);
+});
+
+test("a property shape that only counts bounds the others on its path", () => {
+  /** Name -> cardinality, for a shape with the given property shapes. */
+  const counts = (propertyShapes: string) => {
+    const { shapes } = model(`
+      ex:Title sh:path ex:title ; sh:datatype xsd:string ; sh:maxCount 3 .
+      ex:S a sh:NodeShape ; sh:property ${propertyShapes} .`);
+    return objectShape(shapes, "S").properties.map((p) => [p.name, p.cardinality, p.value.kind]);
+  };
+  const title = (cardinality: object, kind = "literal") => ["title", cardinality, kind];
+  const one = title({ kind: "one" });
+  const several = title({ kind: "many", min: 1, max: 3 });
+
+  // Whichever is written first.
+  assert.deepEqual(counts(`ex:Title , [ sh:path ex:title ; sh:minCount 1 ]`), [several]);
+  assert.deepEqual(counts(`[ sh:path ex:title ; sh:minCount 1 ] , ex:Title`), [several]);
+  // The narrower of two counts holds, and there may be any number of them.
+  assert.deepEqual(counts(`ex:Title , [ sh:path ex:title ; sh:maxCount 5 ; sh:minCount 1 ]`), [
+    several,
+  ]);
+  assert.deepEqual(
+    counts(
+      `ex:Title , [ sh:path ex:title ; sh:minCount 1 ] , [ sh:path ex:title ; sh:maxCount 1 ]`,
+    ),
+    [one],
+  );
+  // How a violation is reported says nothing of the values.
+  assert.deepEqual(
+    counts(`ex:Title , [ a sh:PropertyShape ; sh:path ex:title ; sh:minCount 1 ;
+      sh:severity sh:Warning ; sh:message "A title is missing" ]`),
+    [several],
+  );
+  // With nothing else on the path they are one property of any values.
+  assert.deepEqual(
+    counts(`[ sh:path ex:title ; sh:minCount 1 ] , [ sh:path ex:title ; sh:maxCount 1 ]`),
+    [title({ kind: "one" }, "term")],
+  );
+  // SHACL counts the same values for each, so the counts of one that is a property hold too.
+  assert.deepEqual(
+    counts(`ex:Title , [ sh:path ex:title ; sh:nodeKind sh:Literal ; sh:minCount 1 ]`),
+    [several, ["title2", { kind: "many", min: 1, max: 3 }, "nodeKind"]],
+  );
+  // Another path, or a name, is another property.
+  assert.deepEqual(
+    counts(`ex:Title , [ sh:path ex:other ; sh:minCount 1 ]`).map(([name]) => name),
+    ["title", "other"],
+  );
+  assert.deepEqual(
+    counts(`ex:Title , [ sh:path ex:title ; sh:name "heading" ; sh:minCount 1 ]`).map(
+      ([name]) => name,
+    ),
+    ["title", "heading"],
+  );
+});
+
+test("a count needs no name, on a path where another property shape has one", () => {
+  const path = "sh:path ( ex:maker ex:name )";
+  const named = `[ ${path} ; sh:name "maker name" ; sh:datatype xsd:string ; sh:maxCount 1 ]`;
+  const shape = (propertyShapes: string) =>
+    objectShape(model(`ex:S a sh:NodeShape ; sh:property ${propertyShapes} .`).shapes, "S");
+  const count = `[ ${path} ; sh:minCount 1 ]`;
+  for (const both of [`${named} , ${count}`, `${count} , ${named}`]) {
+    const { properties, skipped } = shape(both);
+    assert.deepEqual(
+      properties.map((p) => [p.name, p.cardinality]),
+      [["makerName", { kind: "one" }]],
+    );
+    assert.deepEqual(skipped, []);
+  }
+  // One that says more is left out, but what it counts still holds.
+  const more = shape(`${named} , [ ${path} ; sh:minCount 1 ; sh:minLength 2 ]`);
+  assert.deepEqual(more.properties[0]?.cardinality, { kind: "one" });
+  assert.equal(more.skipped.length, 1);
+  // With no name on the path there is no property for the count.
+  const none = shape(`${count} , [ ${path} ; sh:datatype xsd:string ]`);
+  assert.deepEqual(none.properties, []);
+  assert.equal(none.skipped.length, 2);
+});
+
+test("counts beside the property shape that types the members of a list are counts of the list", () => {
+  const path = "sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first )";
+  const list = (nested: string) => {
+    const { shapes } = model(
+      `ex:S a sh:NodeShape ; sh:property [ sh:path ex:list ; sh:property ${nested} ] .`,
+    );
+    const [property] = objectShape(shapes, "S").properties;
+    assert.ok(property?.value.kind === "list");
+    const { member, min, max } = property.value;
+    return { member: member.kind, min, max, untyped: property.untyped };
+  };
+  const typed = `[ ${path} ; sh:datatype xsd:string ; sh:maxCount 3 ]`;
+  const count = `[ ${path} ; sh:minCount 1 ]`;
+  const both = { member: "literal", min: 1, max: 3, untyped: [] };
+  assert.deepEqual(list(`${typed} , ${count}`), both);
+  assert.deepEqual(list(`${count} , ${typed}`), both);
+  assert.deepEqual(list(count), { member: "term", min: 1, max: null, untyped: [] });
+  // Of two that describe the members one is read, and the other is recorded.
+  assert.deepEqual(list(`${typed} , ${count} , [ ${path} ; sh:nodeKind sh:Literal ]`), {
+    ...both,
+    untyped: ["sh:property"],
+  });
 });
 
 test("a property cannot be named toJSON, which the runtime defines", () => {

@@ -489,12 +489,13 @@ function standsFor(model: Model, type: ValueType, found = new Set<ShapeName>()):
 function enumValue(term: Term): EnumValue[] {
   if (term.termType === "NamedNode") return [{ kind: "iri", value: term.value }];
   if (term.termType !== "Literal") return [];
-  const { value, language, datatype } = term;
+  const { value, language, direction, datatype } = term;
   return [
     {
       kind: "literal",
       value,
       language,
+      direction: direction ?? "",
       datatype: datatype.value,
       as: representation(datatype.value),
     },

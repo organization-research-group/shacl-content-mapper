@@ -72,6 +72,8 @@ const pathText = (path: readonly PathSegment[]) =>
     .join("");
 
 export function describeTerm(term: Term): string {
+  if (term.termType === "Quad")
+    return `<<( ${[term.subject, term.predicate, term.object].map(describeTerm).join(" ")} )>>`;
   if (term.termType === "Literal") return `${JSON.stringify(term.value)}^^<${term.datatype.value}>`;
   return term.termType === "BlankNode" ? `_:${term.value}` : `<${term.value}>`;
 }

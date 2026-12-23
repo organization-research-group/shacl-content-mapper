@@ -57,7 +57,15 @@ export function booleanOf(lexical: string): boolean | undefined {
 
 export type EnumValue =
   | { kind: "iri"; value: string }
-  | { kind: "literal"; value: string; datatype: string; language: string; as: Representation };
+  | {
+      kind: "literal";
+      value: string;
+      datatype: string;
+      language: string;
+      /** The base direction, `ltr` or `rtl`, or empty if there is none. */
+      direction: string;
+      as: Representation;
+    };
 
 /** The kinds of term that `sh:nodeKind` tells apart, as RDF/JS names them. */
 export type NodeKind = "NamedNode" | "BlankNode" | "Literal";

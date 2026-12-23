@@ -740,6 +740,32 @@ test("a named union maps a node as the member that claims it, and loads its own 
   assert.deepEqual([Reading.name, Reading.targetClasses], ["Reading", [`${EX}Read`]]);
 });
 
+test("terms that differ only in direction, or in the parts of a triple, are different terms", () => {
+  const { S, T } = shapes(`
+    ex:S a sh:NodeShape ; sh:property [ sh:path ex:label ; sh:maxCount 1 ] .
+    ex:T a sh:NodeShape ; sh:property [ sh:path ex:label ; sh:in ( "a"@en--ltr "b"@en ) ] .`);
+  const label = (shape: typeof S, values: string) =>
+    shape!.safeFrom(data(`ex:x ex:label ${values} .`), EX + "x") as any;
+  const tooMany = "expected at most 1 value(s), found 2";
+  for (const two of [
+    `"a"@en--ltr , "a"@en--rtl`,
+    `"a"@en--ltr , "a"@en`,
+    `<<( ex:a ex:b ex:c )>> , <<( ex:a ex:b ex:d )>>`,
+    `<<( ex:a ex:b "1" )>> , <<( ex:a ex:b 1 )>>`,
+  ])
+    assert.equal(label(S, two).errors?.[0].reason, tooMany, two);
+  assert.ok(label(S, `<<( ex:a ex:b ex:c )>> , <<( ex:a ex:b ex:c )>>`).success);
+
+  assert.ok(label(T, `"a"@en--ltr`).success);
+  assert.ok(label(T, `"b"@en`).success);
+  for (const other of [`"a"@en--rtl`, `"a"@en`, `"b"@en--ltr`])
+    assert.ok(!label(T, other).success, other);
+  assert.match(
+    label(T, `<<( ex:a ex:b "c" )>>`).errors[0].reason,
+    /^<<\( <http:\/\/example.org\/a> /,
+  );
+});
+
 test("a union takes the member with the closest claim to a value, wherever it is written", () => {
   const list = `[ sh:property [ sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ; sh:datatype xsd:string ] ]`;
   const term = `[ sh:minLength 3 ]`;

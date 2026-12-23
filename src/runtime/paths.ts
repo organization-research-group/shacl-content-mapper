@@ -102,10 +102,17 @@ export function namedNode(value: string): NamedNode {
 }
 
 /** A term as a key: the same for two terms only if they are the same RDF term. */
-export const termKey = (term: Term) =>
-  term.termType === "Literal"
-    ? `${term.value} ${term.datatype.value} ${term.language}`
-    : `${term.termType} ${term.value}`;
+export function termKey(term: Term): string {
+  switch (term.termType) {
+    case "Literal":
+      return `${term.value} ${term.datatype.value} ${term.language} ${term.direction ?? ""}`;
+    case "Quad":
+      // A triple term has no value of its own, only its parts.
+      return `Quad ${JSON.stringify([term.subject, term.predicate, term.object, term.graph].map(termKey))}`;
+    default:
+      return `${term.termType} ${term.value}`;
+  }
+}
 
 const distinct = (terms: Term[]) => [
   ...new Map(terms.map((term) => [termKey(term), term])).values(),
@@ -126,6 +133,7 @@ export function sameTerm(term: Term, value: EnumValue): boolean {
     term.termType === "Literal" &&
     term.value === value.value &&
     term.datatype.value === value.datatype &&
-    term.language === value.language
+    term.language === value.language &&
+    (term.direction ?? "") === value.direction
   );
 }

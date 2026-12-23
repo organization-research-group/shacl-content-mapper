@@ -77,7 +77,7 @@ describes an experiment with the ORG website.
 Needs Node.js 22.18 or later.
 
 ```sh
-npm install
+npm install         # also builds the mapper
 npm test            # builds the mapper, then runs the tests
 npm run typecheck   # tsc --runExternalCode on example/, through the mapper
 npm start           # runs example/main.ts with the runtime hook

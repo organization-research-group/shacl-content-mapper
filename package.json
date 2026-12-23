@@ -27,6 +27,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
     "test": "npm run build && node --test test/*.test.ts",
     "typecheck": "tsc -p example --runExternalCode",
     "start": "node --import shacl-content-mapper/register example/main.ts",

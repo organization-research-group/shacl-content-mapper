@@ -18,8 +18,8 @@ export type Reader = ReturnType<typeof reader>;
 
 /** Queries over one store. */
 export function reader(store: Store) {
-  /** The objects of a predicate: of one subject, or of every subject where that is `null`. */
-  const objects = (subject: Term | null, predicate: string): Term[] =>
+  /** The objects of a subject's predicate. */
+  const objects = (subject: Term, predicate: string): Term[] =>
     store.getObjects(subject, nn(predicate), null);
   const object = (subject: Term, predicate: string): Term | undefined =>
     objects(subject, predicate)[0];

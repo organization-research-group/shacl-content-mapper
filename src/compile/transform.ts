@@ -7,7 +7,7 @@ import type { Range } from "../ir.ts";
 import { SchemaError } from "./declarations.ts";
 import { buildModel } from "./shacl.ts";
 import type { PositionEncoding, TransformResult } from "../protocol.ts";
-import { parseTurtle, type ParsedTurtle } from "./turtle.ts";
+import { parseTurtle } from "./turtle.ts";
 
 /** Whether a file is one that the mapper claims, by extension. Keep in sync with package.json. */
 export const isShapesFile = (fileName: string) => fileName.endsWith(".shapes.ttl");
@@ -17,16 +17,11 @@ const TURTLE_SYNTAX_ERROR = 1;
 /** Shown as `shacl2`: the Turtle is well formed, and a declaration in it cannot be used. */
 const SCHEMA_ERROR = 2;
 
-export function transformShapes(
-  content: string,
-  encoding: PositionEncoding = "utf-16",
-): TransformResult {
-  return transform(content, encoding, (turtle) => emitTypes(buildModel(turtle)));
-}
-
 /** An ES module exporting one shape object per named shape. */
 export function shapesModuleSource(content: string, runtimeSpecifier: string): string {
-  const model = buildModel(parseOrThrow(content));
+  const parsed = parseTurtle(content);
+  if (!parsed.ok) throw new SyntaxError(parsed.error.message);
+  const model = buildModel(parsed.turtle);
   return [
     `import { instantiate } from ${JSON.stringify(runtimeSpecifier)};`,
     `const shapes = instantiate(${embedded(model)});`,
@@ -37,12 +32,6 @@ export function shapesModuleSource(content: string, runtimeSpecifier: string): s
   ].join("\n");
 }
 
-function parseOrThrow(content: string): ParsedTurtle {
-  const parsed = parseTurtle(content);
-  if (!parsed.ok) throw new SyntaxError(parsed.error.message);
-  return parsed.turtle;
-}
-
 /** A model as a JavaScript expression. Source ranges only serve span mappings, so they are left out. */
 const embedded = (model: object) =>
   JSON.stringify(model, (key, value) => (key === "source" ? undefined : value));
@@ -51,10 +40,9 @@ const embedded = (model: object) =>
  * Parses, reports a file that cannot be used as a diagnostic, and converts
  * offsets to the host's encoding.
  */
-function transform(
+export function transformShapes(
   content: string,
-  encoding: PositionEncoding,
-  emit: (turtle: ParsedTurtle) => Emitted,
+  encoding: PositionEncoding = "utf-16",
 ): TransformResult {
   const original = offsets(content, encoding);
   const rejected = (messageText: string, range: Range, code: number): TransformResult => ({
@@ -76,7 +64,7 @@ function transform(
 
   let emitted: Emitted;
   try {
-    emitted = emit(parsed.turtle);
+    emitted = emitTypes(buildModel(parsed.turtle));
   } catch (thrown) {
     if (!(thrown instanceof SchemaError)) throw thrown;
     return rejected(thrown.message, thrown.range ?? { start: 0, end: 0 }, SCHEMA_ERROR);

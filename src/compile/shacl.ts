@@ -98,14 +98,12 @@ const INERT = [
 const OF_PROPERTY = ["path", "minCount", "maxCount"];
 /** What a property shape may have beside its path and counts, and still say nothing else of its values. */
 const OF_COUNT = [...OF_PROPERTY, "message", "severity", "order", "group"];
-/** What is not a constraint on the nodes of a named shape: how they are found, and what `sh:closed` leaves alone. */
-const OF_SHAPE = [
-  "targetClass",
-  "targetNode",
-  "targetSubjectsOf",
-  "targetObjectsOf",
-  "ignoredProperties",
-];
+/**
+ * What is not a constraint on the nodes of a named shape: the target that is
+ * read, and what `sh:closed` leaves alone. No other target is read, so those
+ * are left among the omitted.
+ */
+const OF_SHAPE = ["targetClass", "ignoredProperties"];
 
 export function buildModel(turtle: ParsedTurtle): Model {
   const { nodeRange, objectRange } = turtle;

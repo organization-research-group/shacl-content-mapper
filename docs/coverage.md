@@ -18,7 +18,7 @@ Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/)
 - [ ] Node shapes with neither a type nor a reference
 - [x] `sh:targetClass`, several per shape. Both `all()` and `safeAll()` include instances of subclasses via `rdfs:subClassOf` in the data. Each target appears once
 - [x] Implicit class targets (a shape that is also an `rdfs:Class`)
-- [ ] `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`
+- [ ] `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`. `all()` and `safeAll()` do not find these targets, and the shape's doc comment lists them as omitted
 - [x] `sh:deactivated` on property shapes, including nested ones that would make a value a list
 - [ ] `sh:deactivated` on node shapes
 - [x] `sh:class` directly on a node shape. Every node mapped with the shape is checked, including the one given to `from()`

@@ -472,6 +472,15 @@ test("constraints left out are recorded wherever they are written", () => {
   );
 });
 
+test("a target that is not read is recorded", () => {
+  const { shapes } = model(`
+    ex:S a sh:NodeShape ; sh:targetClass ex:C ; sh:targetNode ex:n ; sh:targetSubjectsOf ex:p ;
+      sh:property [ sh:path ex:p ] .
+    ex:U a sh:NodeShape ; sh:targetObjectsOf ex:p ; sh:or ( ex:S ) .`);
+  assert.deepEqual(shapes["S" as ShapeName]?.untyped, ["sh:targetNode", "sh:targetSubjectsOf"]);
+  assert.deepEqual(shapes["U" as ShapeName]?.untyped, ["sh:targetObjectsOf"]);
+});
+
 test("a nested property with the list-member path makes the value a list", () => {
   const XSD = "http://www.w3.org/2001/XMLSchema#";
   assert.deepEqual(property("steps").value, {

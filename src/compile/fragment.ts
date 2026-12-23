@@ -1,5 +1,4 @@
-// Generated text under construction, with the spans that link it back to the
-// Turtle, and how keys and doc comments are written.
+// Build TypeScript source and track the Turtle range of each generated identifier.
 
 import { IDENTIFIER } from "../ir.ts";
 import type { Range } from "../ir.ts";
@@ -8,8 +7,8 @@ import { SpanMapFeature, SpanMapKind, type SpanMapSegment } from "../protocol.ts
 /** Import specifier of the runtime types, as seen from the importing project. */
 export const RUNTIME = "shacl-content-mapper/runtime";
 
-// Rename is left out: `BookShape` and `:BookShape` are spelled differently,
-// so a rename mapped back into the Turtle would corrupt it.
+// Exclude rename. Replacing `:BookShape` with a TypeScript identifier
+// would remove the Turtle prefix.
 const NAVIGATION =
   SpanMapFeature.Hover |
   SpanMapFeature.Definition |
@@ -25,7 +24,7 @@ export interface Emitted {
   mappings: SpanMapSegment[];
 }
 
-/** Text under construction, with the spans that link back to the Turtle. */
+/** A reusable block of generated source with offsets relative to its start. */
 export class Fragment {
   text = "";
   private marks: { at: number; length: number; source: Range }[] = [];
@@ -39,7 +38,7 @@ export class Fragment {
     return this;
   }
 
-  /** Adds an identifier and links it to where it comes from in the Turtle. */
+  /** Link a generated identifier to its source token. */
   mapped(identifier: string, source: Range | undefined): this {
     if (source) this.marks.push({ at: this.text.length, length: identifier.length, source });
     return this.add(identifier);
@@ -60,7 +59,7 @@ export class Fragment {
   }
 }
 
-/** A property name as a key of an object type: quoted unless it is an identifier. */
+/** Quote property names that are invalid JavaScript identifiers. */
 export function propertyKey(name: string): string {
   return IDENTIFIER.test(name) ? name : JSON.stringify(name);
 }

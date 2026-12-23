@@ -1,18 +1,6 @@
-// SHACL shapes graph -> model. What the graph declares is read in
-// declarations.ts. What that means for the model is decided here, and only here.
-//
-// `reference` builds a named shape, and `shapeBody` its properties. One that is
-// only an `sh:or` or `sh:xone` of shapes has none, and names a union. What the
-// values of a property are is worked out by `describeValue`, in four steps:
-//
-//   selectConstraint    which of the constraints decides the type
-//   typeFromConstraint  the type that one gives
-//   applyNodeKind       what `sh:nodeKind` makes of that type
-//                       (`sh:class` is then checked beside whatever it is)
-//   omittedConstraints  the constraints that the type does not express
-//
-// The second step calls back into `reference`, `shapeBody` and
-// `describeValue` for the shapes and constraints nested in the one selected.
+// Build the shared model from the declarations in a shapes graph.
+// `reference` registers named shapes, `shapeBody` builds their fields, and
+// `describeValue` infers the type and runtime checks for each value.
 
 import type { Term } from "@rdfjs/types";
 import type {
@@ -41,7 +29,7 @@ import { localName, pascalCase, propertyNames, unique } from "./names.ts";
 import { position } from "./turtle.ts";
 import type { ParsedTurtle } from "./turtle.ts";
 
-/** How SHACL addresses the members of an RDF list: `( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`. */
+/** The path `( [ sh:zeroOrMorePath rdf:rest ] rdf:first )` selects the members of an RDF list. */
 const LIST_MEMBERS: Path = {
   kind: "sequence",
   paths: [
@@ -50,7 +38,7 @@ const LIST_MEMBERS: Path = {
   ],
 };
 
-// Looked up by IRIs from the file, so these are maps: an object would answer to `constructor`.
+// Use maps for keys from Turtle. An object lookup could match an inherited key like `constructor`.
 const REPRESENTATIONS = new Map<string, Representation>(
   Object.entries({
     [RDF + "langString"]: "langString",
@@ -83,7 +71,7 @@ const NODE_KINDS = new Map<string, NodeKind[]>([
   [SH + "BlankNodeOrLiteral", ["BlankNode", "Literal"]],
 ]);
 
-/** Predicates that constrain nothing. */
+/** Exclude these predicates from the list of unhandled constraints. */
 const INERT = [
   "name",
   "description",
@@ -94,14 +82,13 @@ const INERT = [
   "defaultValue",
   "deactivated",
 ];
-/** What is read of a property shape beside its value type: where its values are, and how many there may be. */
+/** Property metadata handled separately from value type inference. */
 const OF_PROPERTY = ["path", "minCount", "maxCount"];
-/** What a property shape may have beside its path and counts, and still say nothing else of its values. */
+/** These predicates allow a property shape to supply counts without defining another field. */
 const OF_COUNT = [...OF_PROPERTY, "message", "severity", "order", "group"];
 /**
- * What is not a constraint on the nodes of a named shape: the target that is
- * read, and what `sh:closed` leaves alone. No other target is read, so those
- * are left among the omitted.
+ * `targetClass` controls batch selection. `ignoredProperties` belongs to
+ * `sh:closed`. Report unsupported target predicates in the shape's doc comment.
  */
 const OF_SHAPE = ["targetClass", "ignoredProperties"];
 
@@ -109,17 +96,13 @@ export function buildModel(turtle: ParsedTurtle): Model {
   const { nodeRange, objectRange } = turtle;
   const graph = reader(turtle.store);
   const { objects, object, subjects, predicates, cells, list, path } = graph;
-  /** What the graph declares. What that means for the model is worked out below. */
   const declared = declarations(turtle, graph);
 
   const named = new Map<string, NamedShape>(); // by IRI
   const exportNames = new Set<string>();
-  /**
-   * The blank-node shapes and constraints being worked out within one named
-   * shape, each of which contains the next.
-   */
+  /** Inline shapes and constraints on the current recursion path. */
   let expanding = new Set<string>();
-  /** Works out what `node` says, unless that is already being done further up: then it has no finite type. */
+  /** Stop recursive inline expansion at `Term` and record the missing type information. */
   function expand(node: Term, work: () => Described): Described {
     const key = termKey(node);
     if (expanding.has(key)) return { type: { kind: "term" }, omitted: [RECURSIVE] };
@@ -131,9 +114,9 @@ export function buildModel(turtle: ParsedTurtle): Model {
     }
   }
   /**
-   * The body of a named shape, worked out apart from whatever led to it. A
-   * way back to the shape ends in a reference to its name, which is a finite
-   * type, so nothing further up can make a constraint in it contain itself.
+   * Start a fresh recursion path for each named shape. References back to
+   * the shape use its name, so a shared inline constraint can safely expand
+   * again inside the new shape.
    */
   function apart<Body>(build: () => Body): Body {
     const outer = expanding;
@@ -145,10 +128,10 @@ export function buildModel(turtle: ParsedTurtle): Model {
     }
   }
 
-  /** A reference to the shape at `node`, building it on first use. */
+  /** Build a named shape on first use or expand an anonymous shape inline. */
   function reference(node: Term): Described {
     const union = isUnion(node);
-    // Only a union of objects can be mapped by name, as the methods of a shape map nodes.
+    // Only unions of objects can expose the four node mapping methods.
     if (union && (node.termType !== "NamedNode" || !describesObjects(node)))
       return describeValue(node, OF_SHAPE);
     if (node.termType === "NamedNode") {
@@ -163,7 +146,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
         classes: declared.classes(node),
         untyped: [],
       };
-      // Registered before what is in it is built, so recursive shapes resolve.
+      // Register the name before resolving recursive references.
       if (union) {
         const shape: UnionShape = { kind: "union", ...declaration, value: { kind: "term" } };
         named.set(node.value, shape);
@@ -180,30 +163,29 @@ export function buildModel(turtle: ParsedTurtle): Model {
       }
       return exactly({ kind: "shape", name: declaration.name });
     }
-    // A blank-node shape cannot be referred to by name.
     return expand(node, () => ({
       type: { kind: "inline", shape: shapeBody(node) },
       omitted: omittedFromObject(node),
     }));
   }
 
-  /** What a shape with properties says beside them that its type does not express. */
+  /** Constraints and targets omitted from an object shape. */
   const omittedFromObject = (node: Term) =>
     sorted(omittedConstraints(node, { by: "properties" }, [...OF_SHAPE, ...classRead(node)]));
 
-  /** `class`, if each value of `sh:class` is one. Any other value cannot be checked, so it is left among the omitted. */
+  /** Report `sh:class` as omitted if any of its values is not an IRI. */
   const classRead = (node: Term) =>
     declared.classes(node).length === objects(node, SH + "class").length ? ["class"] : [];
 
-  /** Whether a shape is an `sh:or` or `sh:xone` and nothing more. With properties it is an object. */
+  /** A node shape with properties always produces an object, even if it also declares a union. */
   function isUnion(node: Term): boolean {
     const by = selectConstraint(node)?.by;
     return (by === "or" || by === "xone") && declared.properties(node).length === 0;
   }
 
   /**
-   * Whether every value of a shape, or of a member of `sh:or`, is an object.
-   * Asked before a union is given a name, since what is in it may refer to it.
+   * Check whether every union member maps to an object before registering
+   * the union by name. Recursive references may pass through a member.
    */
   function describesObjects(node: Term, seen = new Set<string>()): boolean {
     const key = termKey(node);
@@ -220,7 +202,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
     return shape !== undefined && describesObjects(shape, seen);
   }
 
-  /** The shape that says what the instances of a class are, when exactly one targets it. */
+  /** Infer a shape from `sh:class` only when exactly one shape targets the class. */
   function shapeForClass(cls: Term): Term | undefined {
     const [only, ...others] =
       cls.termType === "NamedNode" ? declared.shapesTargeting(cls.value) : [];
@@ -237,7 +219,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
     };
   }
 
-  /** The properties of a shape, in the order they are written, and the property shapes left out. */
+  /** Build fields in source order and record why any property shapes were skipped. */
   function shapeBody(node: Term): Shape {
     const written = declared
       .properties(node)
@@ -255,7 +237,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
         if ("skipped" in candidate) skipped.push(candidate.skipped);
         else counted.push({ ...candidate, bounds });
       } else if ("skipped" in candidate && describing.every(isSkipped)) {
-        // Its counts are on no property.
+        // No generated field on this path can enforce the count.
         skipped.push(candidate.skipped);
       }
     }
@@ -270,11 +252,10 @@ export function buildModel(turtle: ParsedTurtle): Model {
   const isSkipped = (propertyShape: Term) => "skipped" in declared.candidate(propertyShape);
 
   /**
-   * What the property shapes with the path of `propertyShape` say together.
-   * SHACL applies each of them to the same values, so the counts of one bound
-   * them all. One that only counts, as in
-   * `sh:property :Author , [ sh:path ex:author ; sh:minCount 1 ]`, describes
-   * nothing itself. If they all only count, the first stands for them.
+   * Intersect the counts from every property shape on the same path before
+   * resolving field names. For example, `[ sh:path ex:author ; sh:minCount 1 ]`
+   * makes a shared author property required without adding a second field.
+   * If every shape only specifies counts, use the first to define the field.
    */
   function together(propertyShape: Term, among: readonly Term[]): Together {
     const own = pathOf(propertyShape);
@@ -296,13 +277,12 @@ export function buildModel(turtle: ParsedTurtle): Model {
     return node && path(node);
   }
 
-  /** Whether a property shape says how many values its path has, and nothing of what they are. */
+  /** Does this shape specify only a path, counts and optional metadata? */
   const onlyCounts = (node: Term) =>
     predicates(node).every(
       (each) => each === RDF + "type" || OF_COUNT.some((local) => each === SH + local),
     );
 
-  /** The property that a candidate becomes under the name it ended up with. */
   function property({ propertyShape, path, name, source, bounds }: Counted): Property {
     const { type, omitted } = describeValue(propertyShape, OF_PROPERTY);
     return {
@@ -317,21 +297,19 @@ export function buildModel(turtle: ParsedTurtle): Model {
   }
 
   /**
-   * What the constraints on a property shape, or on a member of `sh:or`, come
-   * to. Each is looked at once, so the type and the list of what it leaves
-   * out cannot disagree. `read` names what the caller reads of the node itself.
+   * Infer a property or union member's type and record unused constraints.
+   * `read` lists predicates already handled by the caller.
    */
   function describeValue(node: Term, read: readonly string[] = []): Described {
     return expand(node, () => {
       const selected = selectConstraint(node);
-      // A node kind that SHACL does not define is not checked, so it is left among the omitted.
+      // Keep unknown node kinds in the list of omitted constraints.
       const nodeKinds = NODE_KINDS.get(object(node, SH + "nodeKind")?.value ?? "");
       const own = omittedConstraints(node, selected, [
         ...read,
         ...(nodeKinds ? ["nodeKind"] : []),
         ...classRead(node),
       ]);
-      // With no constraint to decide it, a value is any term.
       const { type, omitted } = selected
         ? typeFromConstraint(node, selected)
         : exactly({ kind: "term" });
@@ -345,12 +323,12 @@ export function buildModel(turtle: ParsedTurtle): Model {
   }
 
   /**
-   * The constraint that decides the value type of a property shape or a member
-   * of `sh:or`: the first one present, in this order. The others are not read.
+   * Select the first applicable constraint in precedence order.
+   * `describeValue` applies class and node kind checks independently.
    */
   function selectConstraint(node: Term): Deciding | undefined {
     const nested = declared.properties(node);
-    // Paths yield sets, so a list is recognised by its shape and read in order.
+    // Recognize lists before ordinary paths so traversal preserves order and duplicates.
     const onMembers = nested.find((each) => samePath(pathOf(each), LIST_MEMBERS));
     if (onMembers) {
       const { describing, counting, bounds } = together(onMembers, nested);
@@ -359,22 +337,20 @@ export function buildModel(turtle: ParsedTurtle): Model {
       return { by: "members", constraint, bounds, read };
     }
     const shapes = objects(node, SH + "node");
-    // One that is not described comes first, so that it is reported.
+    // Prioritize an unresolved reference so the emitter can flag it in the Turtle source.
     const shape = shapes.find(declared.isUndescribed) ?? shapes[0];
     if (shape) return { by: "node", constraint: shape };
     for (const by of ["or", "xone", "in", "datatype", "class"] as const) {
       const constraint = object(node, SH + by);
       if (constraint) return { by, constraint };
     }
-    // Last, since each of the others says more about a value than its properties do.
+    // Nested properties define an inline object when no other constraint supplies the type.
     if (nested.length > 0) return { by: "properties" };
   }
 
   /**
-   * The `sh:` predicates of a node that are left unused at this level: not
-   * inert, not read by the caller, and with more values than the selected
-   * constraint accounts for. What is nested in the selected constraint
-   * reports its own.
+   * Report unused predicates and extra values of partially used predicates.
+   * Nested constraints report their own omissions.
    */
   function omittedConstraints(
     node: Term,
@@ -392,12 +368,8 @@ export function buildModel(turtle: ParsedTurtle): Model {
       .map((predicate) => `sh:${predicate.slice(SH.length)}`);
   }
 
-  /**
-   * The value type that the selected constraint gives, without regard to
-   * `sh:nodeKind`, and what the shapes and constraints nested in it leave out.
-   */
+  /** Build the selected representation, recursively resolving nested shapes. */
   function typeFromConstraint(node: Term, selected: Deciding): Described {
-    // Every nested property shape that is in force, as one anonymous shape.
     if (selected.by === "properties") return exactly({ kind: "inline", shape: shapeBody(node) });
     if (selected.by === "members") {
       const { type: member, omitted } = describeValue(selected.constraint, OF_PROPERTY);
@@ -415,7 +387,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
           objects(cell, RDF + "first").map((member) => {
             const missing = undescribed(member, objectRange(cell, RDF + "first", member));
             if (missing) return exactly(missing);
-            // A nested property may be there to make the member a list, not a shape.
+            // A list member can itself contain `sh:property`.
             const shape =
               (declared.isNodeShape(member) || isUnion(member)) &&
               selectConstraint(member)?.by !== "members";
@@ -441,7 +413,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
         });
       case "class": {
         const shape = shapeForClass(constraint);
-        // An instance of a class is a node of either kind, and nothing else is known of it.
+        // Without a unique target shape, an instance can be an IRI or a blank node.
         return shape
           ? reference(shape)
           : exactly({ kind: "nodeKind", of: ["NamedNode", "BlankNode"] });
@@ -449,7 +421,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
     }
   }
 
-  // Declared node shapes are the entry points; the rest are reached by reference.
+  // Start with explicit node shapes and discover other shapes through references.
   for (const node of subjects(RDF + "type", SH + "NodeShape")) reference(node);
 
   const inSourceOrder = [...named.values()].sort((a, b) => position(a.source) - position(b.source));
@@ -465,7 +437,7 @@ export function buildModel(turtle: ParsedTurtle): Model {
   return model;
 }
 
-/** The named unions that a type comes down to, without going into the properties of any object. */
+/** Follow union references until an object boundary. Only cycles through properties are valid. */
 function standsFor(model: Model, type: ValueType, found = new Set<ShapeName>()): Set<ShapeName> {
   switch (type.kind) {
     case "only":
@@ -500,39 +472,34 @@ function enumValue(term: Term): EnumValue[] {
   ];
 }
 
-/** The constraint that decides a value type. `properties` stands for every nested property shape together. */
+/** The constraint that determines the representation of a value. */
 type Deciding =
-  /** The property shape that types the members of a list, the counts of all that are on them, and how many of those are read. */
+  /** Member shape, combined bounds and number of `sh:property` declarations consumed. */
   | { by: "members"; constraint: Term; bounds: Bounds; read: number }
   | { by: "node" | "or" | "xone" | "in" | "datatype" | "class"; constraint: Term }
   | { by: "properties" };
 
-/**
- * How many values of a predicate the selected constraint accounts for. Any
- * more than that are left out of the type.
- */
+/** Count the predicate values used for type inference so we can report any extras. */
 function consumedCount(selected: Deciding, predicate: string): number {
   switch (selected.by) {
     case "properties":
-      // All of them make up the one inline shape.
+      // All active nested properties contribute to the inline object.
       return predicate === SH + "property" ? Infinity : 0;
     case "members":
-      // The property shape that types the members, and those that only count them.
+      // Include the member shape and the shapes that only supply counts.
       return predicate === SH + "property" ? selected.read : 0;
     case "class":
-      // Every class is checked, so `classRead` accounts for them all.
+      // `classRead` accounts for all class checks separately.
       return 0;
     default:
-      // Only one value of the deciding predicate is used.
       return predicate === SH + selected.by ? 1 : 0;
   }
 }
 
 /**
- * What `sh:nodeKind` makes of a value type. Alone, it makes the value the
- * term itself. A type that is already a kind of term keeps the kinds that
- * both allow. Beside any other constraint the type stays as it is, and the
- * kind of term is checked when a value is read.
+ * Use the allowed term kinds to narrow a generic term or intersect two
+ * kind restrictions. Other representations keep their TypeScript type
+ * and gain a runtime check.
  */
 function applyNodeKind(type: ValueType, kinds: NodeKind[]): ValueType {
   switch (type.kind) {
@@ -545,17 +512,17 @@ function applyNodeKind(type: ValueType, kinds: NodeKind[]): ValueType {
   }
 }
 
-/** A candidate with the counts of every property shape on its path. */
+/** A field candidate with the combined bounds for its path. */
 type Counted = Candidate & { bounds: Bounds };
 
-/** The property shapes on one path: those that describe its values, those that only count them, and the counts of all. */
+/** Property shapes grouped by path, with their combined cardinality bounds. */
 interface Together {
   describing: Term[];
   counting: Term[];
   bounds: Bounds;
 }
 
-/** A value type, and the `sh:` constraints written beside it that it leaves out. */
+/** Inferred value type and constraints to report in the generated doc comment. */
 interface Described {
   type: ValueType;
   omitted: string[];
@@ -564,10 +531,10 @@ interface Described {
 const exactly = (type: ValueType): Described => ({ type, omitted: [] });
 const sorted = (omitted: readonly string[]) => [...new Set(omitted)].sort();
 
-/** Stands among the omitted constraints for one that contains itself. */
+/** Diagnostic text for a recursive inline constraint. */
 const RECURSIVE = "a constraint that refers to itself";
 
-/** The counts that two property shapes allow together. */
+/** Intersect two sets of cardinality bounds. */
 const narrower = (a: Bounds, b: Bounds): Bounds => ({
   min: Math.max(a.min, b.min),
   max: a.max === null || b.max === null ? (a.max ?? b.max) : Math.min(a.max, b.max),

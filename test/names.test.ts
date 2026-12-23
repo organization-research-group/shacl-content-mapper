@@ -6,7 +6,7 @@ import { camelCase, pascalCase, propertyNames, type NameCandidate } from "../src
 import { PREFIXES } from "./helpers.ts";
 
 const predicate = (iri: string): Path => ({ kind: "predicate", iri });
-/** A candidate as a property shape with a single predicate gives it. */
+/** Build a naming candidate for a single predicate. */
 const candidate = (prefix: string, local: string, name = local): NameCandidate => ({
   name,
   fallbacks: [local, `${prefix}:${local}`],
@@ -23,7 +23,7 @@ test("a number given to a repeated name stays clear of a name another path has, 
     [title2, title, title],
   ]) {
     const named = propertyNames(order);
-    // Each stays where it was, and title2 is still the name of its own path.
+    // Preserve source order and reserve `title2` for its own path.
     assert.deepEqual(
       named.map(({ path }) => path),
       order.map(({ path }) => path),
@@ -43,12 +43,12 @@ test("a name that two paths share gives way for both, a round at a time", () => 
   const dc = candidate("dc", "title", "name");
   const schema = candidate("schema", "title", "name");
   const other = candidate("ex", "other", "name");
-  // The first fallback sets ex:other apart. The two titles need the second.
+  // The local name distinguishes `ex:other`. The titles also need their prefixes.
   assert.deepEqual(names([dc, schema, other]), ["dc:title", "schema:title", "other"]);
   assert.deepEqual(names([other, schema, dc]), ["other", "schema:title", "dc:title"]);
-  // Both give way in the same round, so neither is left holding `name`.
+  // Apply fallbacks to both candidates in the same round.
   assert.deepEqual(names([dc, other]), ["title", "other"]);
-  // With no fallback left the name stays, and is numbered.
+  // Number duplicates after exhausting the fallbacks.
   const sequence: NameCandidate = {
     name: "name",
     fallbacks: [],
@@ -72,11 +72,11 @@ test("a candidate whose type fixes its name is not typed with that name once it 
   const reserved = { name: "toJSON", fallbacks: [], path: predicate("http://example.org/toJSON") };
   const [renamed] = propertyNames([{ ...reserved, name: "toJSON" as const, source: 7 }]);
   assert.ok(renamed);
-  // The type says no more than that it is a name. Declared as the literal, this would not compile.
+  // The resolved name must widen from a string literal to `string`.
   const widened: string extends typeof renamed.name ? true : false = true;
   assert.ok(widened);
   assert.equal(renamed.name, "toJSON2");
-  // The rest of the candidate is as it was given.
+  // Preserve the remaining fields.
   const source: number = renamed.source;
   assert.equal(source, 7);
 });
@@ -88,7 +88,7 @@ test("a name is a JavaScript identifier, whatever the IRI or sh:name has in it",
     ["²", "_2", "_2"],
     ["Ⅳa", "IVa", "iVa"],
     ["track_number", "TrackNumber", "trackNumber"],
-    // An accent written as a character of its own stays with its letter.
+    // Keep combining accents with their base letters.
     ["cafe\u0301 name", "CaféName", "caféName"],
     ["हिन्दी", "हिन्दी", "हिन्दी"],
     ["日本", "日本", "日本"],

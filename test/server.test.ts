@@ -52,7 +52,7 @@ test("a request that is refused or fails has the error code for its reason, and 
   const { request } = start(t);
   await request("initialize", { positionEncodings: ["utf-16"] });
 
-  // Shapes nested deeper than the stack is a limit of the mapper. Nothing is wrong with the request.
+  // Deep recursion can exhaust the mapper stack even for a valid request.
   const depth = 20_000;
   const nested = `${"[ sh:path ex:p ; sh:property ".repeat(depth)}[ sh:path ex:p ]${" ]".repeat(depth)}`;
   const failed = await request("transform", {
@@ -63,7 +63,7 @@ test("a request that is refused or fails has the error code for its reason, and 
   assert.equal(failed.error.code, -32603);
   assert.match(failed.error.message, /RangeError/);
 
-  // Params that are not what the method takes are the request's fault, whatever is wrong with them.
+  // Invalid parameter types should produce the same error code across methods.
   for (const [method, params, named] of [
     ["transform", { ...shapes, content: 42 }, /content/],
     ["transform", { ...shapes, content: undefined }, /content/],
@@ -73,7 +73,7 @@ test("a request that is refused or fails has the error code for its reason, and 
     ["transform", [shapes], /params/],
     ["initialize", {}, /positionEncodings/],
     ["initialize", { positionEncodings: "utf-16" }, /positionEncodings/],
-    // Offsets in an encoding the host did not offer would be read as another.
+    // The host must offer at least one supported encoding.
     ["initialize", { positionEncodings: [] }, /positionEncodings/],
     ["initialize", { positionEncodings: ["utf-32"] }, /positionEncodings/],
     ["initialize", { positionEncodings: [16, null, "UTF-16"] }, /positionEncodings/],
@@ -85,7 +85,7 @@ test("a request that is refused or fails has the error code for its reason, and 
     assert.equal(refused.error.code, -32602, sent);
     assert.match(refused.error.message, named, sent);
   }
-  // An encoding the mapper does not know is passed over, and the fields it does not read are not checked.
+  // Ignore unknown encodings and unused fields.
   assert.deepEqual(
     (await request("initialize", { positionEncodings: [16, "utf-32", "utf-8"], locale: 7 })).result,
     { positionEncoding: "utf-8", diagnosticSource: "shacl" },
@@ -99,12 +99,12 @@ test("a request that is refused or fails has the error code for its reason, and 
     undefined,
   );
 
-  // Turtle that does not parse is not a failure of the mapper: it is a diagnostic.
+  // Return a source diagnostic for invalid Turtle.
   const unparsed = await request("transform", { ...shapes, content: `${PREFIXES}ex:Thing a .` });
   assert.equal(unparsed.error, undefined);
   assert.equal(unparsed.result.diagnostics.length, 1);
 
-  // Another kind of file is not guessed at. The request is what is wrong.
+  // Reject requests for files outside the registered extension.
   for (const fileName of ["/project/x.ttl", "/project/shapes.ttl.bak", ""]) {
     const refused = await request("transform", { ...shapes, fileName });
     assert.equal(refused.result, undefined, fileName);
@@ -116,6 +116,6 @@ test("a request that is refused or fails has the error code for its reason, and 
   );
 
   assert.match((await request("transform", shapes)).result.text, /export interface ThingShape \{/);
-  // Only a method that does not exist is reported as one.
+  // Reserve the method-not-found code for unknown methods.
   assert.equal((await request("nope", {})).error.code, -32601);
 });

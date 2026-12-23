@@ -1,4 +1,4 @@
-// Classes with subclasses, which the data declares.
+// Subclass relationships come from the dataset.
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -25,7 +25,7 @@ test("a union gives a node the shape of its own class before that of a class abo
   const [box] = BoxShape.all(store);
   assert.ok(box);
   const described = box.holds.map((part) =>
-    // Only a gear has teeth, which the type knows once $shape is checked.
+    // Checking `$shape` narrows the type to `GearShape` in the first branch.
     part.$shape === "GearShape" ? `${part.label}, ${part.teeth} teeth` : part.label,
   );
   assert.deepEqual(described.sort(), ["Bolt", "Cog, 12 teeth"]);

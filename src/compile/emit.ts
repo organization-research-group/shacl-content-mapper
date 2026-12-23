@@ -1,8 +1,5 @@
-// Model -> virtual TypeScript module, with span mappings back into the Turtle.
-//
-// runtime/mapping.ts reads values according to the same model. Each `switch`
-// here has a counterpart there, and both are exhaustive over the same union,
-// so adding a case to the model breaks the build until both handle it.
+// Emit a virtual TypeScript module with source mappings back to Turtle.
+// Keep `typeOf` exhaustive over the same `ValueType` union as `Mapping.convert`.
 
 import { booleanOf, numberOf } from "../ir.ts";
 import type {
@@ -60,7 +57,6 @@ function properties(shape: Shape, indent: string): Fragment {
 }
 
 function propertyDoc(property: Property): string {
-  // Each part ends in a full stop that joins it to the next.
   return [
     property.description?.trim().replace(/\.$/, ""),
     pathText(property.path),
@@ -113,7 +109,7 @@ function arrayOf(element: ValueType, type: Fragment): Fragment {
     .add(compound ? ")[]" : "[]");
 }
 
-/** `readonly [T, ...T[]]`. Adding a fragment copies it, so the one type is added twice. */
+/** Repeat the member type in the tuple head and rest, including its source mappings. */
 function nonEmptyArrayOf(element: ValueType, type: Fragment): Fragment {
   const compound = isCompound(element);
   return new Fragment()
@@ -139,7 +135,7 @@ function typeOf(value: ValueType, indent: string): Fragment {
       return out.add(value.of.map((each) => NODE_KIND_TYPES[each]).join(" | ") || "never");
     case "only":
     case "instance":
-      // The type has no way to say what kind of term a node is, or of what class.
+      // These checks constrain the input term without changing the output type.
       return typeOf(value.value, indent);
     case "term":
       return out.add("$rt.Term");
@@ -149,12 +145,12 @@ function typeOf(value: ValueType, indent: string): Fragment {
       out.add(`{\n${indent}  readonly $shape: null;\n${indent}  readonly $node: $rt.Term;\n`);
       return out.add(properties(value.shape, `${indent}  `)).add(`${indent}}`);
     case "undescribed":
-      // Shape names have no underscore after the first character, so this
-      // name never resolves, and TypeScript reports it at the reference.
+      // An internal underscore cannot occur in a generated shape name.
+      // Use it to trigger a TypeScript error at the unresolved reference.
       return out.mapped(`${value.name}_is_not_described_in_this_file`, value.source);
     case "list": {
       const member = typeOf(value.member, indent);
-      // With a member required, the list has a first one.
+      // A positive minimum guarantees a first element.
       return (value.min > 0 ? nonEmptyArrayOf : arrayOf)(value.member, member);
     }
     case "enum":
@@ -194,7 +190,7 @@ function enumType(value: EnumValue): string {
       return number !== undefined && Number.isFinite(number) ? String(number) : "number";
     }
     case "boolean":
-      // One that is not valid has no literal type, and the runtime gives it no value.
+      // An invalid lexical form has no literal type and fails at runtime.
       return String(booleanOf(value.value) ?? "boolean");
     case "string":
       return JSON.stringify(value.value);

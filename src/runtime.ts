@@ -1,9 +1,5 @@
-// The runtime half: the types the generated module refers to, and the code
-// that maps an RDF/JS dataset to objects of those types, according to the
-// model the types came from.
-//
-// The code is in runtime/. This is what a consumer imports, so everything
-// public is exported here by name, and nothing else is.
+// Public exports for `shacl-content-mapper/runtime`. Generated modules use
+// the types during type checking and call `instantiate` at runtime.
 
 export type { BlankNode, Literal, Term } from "@rdfjs/types";
 export type { Model } from "./ir.ts";

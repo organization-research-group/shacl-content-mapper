@@ -1,5 +1,5 @@
-// The model that both the type emitter and the runtime are generated from.
-// Plain JSON with no imports, so the runtime does not pull in a parser.
+// The compiler serializes this model as JSON for the runtime. Both the
+// type emitter and the runtime use the literal conversions defined here.
 
 /** Half-open range of UTF-16 offsets into the Turtle source. */
 export interface Range {
@@ -14,8 +14,8 @@ export interface Range {
 export type ShapeName = string & { readonly __brand: "ShapeName" };
 
 /**
- * How a literal is read: the lexical form it must have, and so what it is in
- * TypeScript. `term` keeps the RDF/JS Literal.
+ * Selects the TypeScript type and runtime conversion for a literal.
+ * `term` preserves the original RDF/JS Literal.
  */
 export type Representation =
   | "string"
@@ -36,19 +36,15 @@ const NUMBER = {
 };
 
 /**
- * The number a numeric literal stands for, if its lexical form is valid. The
- * emitter and the runtime both use it, so that a literal type is the value
- * that is returned.
+ * Parse a numeric literal for both `sh:in` types and runtime values.
+ * Invalid lexical forms return `undefined`. `NaN` is a valid double.
  */
 export function numberOf(lexical: string, as: keyof typeof NUMBER): number | undefined {
   // XSD writes the infinities as INF.
   return NUMBER[as].test(lexical) ? Number(lexical.replace("INF", "Infinity")) : undefined;
 }
 
-/**
- * The boolean an `xsd:boolean` literal stands for, if its lexical form is
- * valid. Shared for the same reason as `numberOf`.
- */
+/** Parse the four `xsd:boolean` lexical forms, returning `undefined` for anything else. */
 export function booleanOf(lexical: string): boolean | undefined {
   if (lexical === "true" || lexical === "1") return true;
   if (lexical === "false" || lexical === "0") return false;
@@ -62,39 +58,38 @@ export type EnumValue =
       value: string;
       datatype: string;
       language: string;
-      /** The base direction, `ltr` or `rtl`, or empty if there is none. */
+      /** Base direction (`ltr` or `rtl`), or the empty string if unspecified. */
       direction: string;
       as: Representation;
     };
 
-/** The kinds of term that `sh:nodeKind` tells apart, as RDF/JS names them. */
+/** RDF/JS term kinds used by `sh:nodeKind`. */
 export type NodeKind = "NamedNode" | "BlankNode" | "Literal";
 
 export type ValueType =
   /** `sh:datatype` */
   | { kind: "literal"; datatype: string; as: Representation }
   /**
-   * A term of which only the kind is known: `sh:nodeKind` alone, or beside a
-   * `sh:class` that no shape targets. An IRI is its string. A blank node or a literal is
-   * the RDF/JS term.
+   * Convert IRIs to strings and preserve blank nodes and literals as RDF/JS terms.
+   * Also used when `sh:class` cannot identify a unique shape.
    */
   | { kind: "nodeKind"; of: NodeKind[] }
-  /** `sh:nodeKind` beside another constraint: typed as `value`, and a term of another kind is rejected */
+  /** Check `sh:nodeKind` before converting the term according to `value`. */
   | { kind: "only"; of: NodeKind[]; value: ValueType }
-  /** `sh:class`: typed as `value`, and a term that is not an instance of every class is rejected */
+  /** Require membership in every listed class before converting the term. */
   | { kind: "instance"; classes: string[]; value: ValueType }
-  /** Any RDF term: nothing narrower could be derived */
+  /** Fallback when the compiler cannot infer a narrower type. */
   | { kind: "term" }
-  /** A node described by a named shape (`sh:node`, a member of `sh:or`, ...) */
+  /** Reference to a named shape. */
   | { kind: "shape"; name: ShapeName }
-  /** A node described by a blank-node shape, which has no name to refer to */
+  /** Inline object type for a blank-node shape. */
   | { kind: "inline"; shape: Shape }
   /**
-   * A reference, written at `source`, to a named shape that the file does not
-   * describe. `name` is what the shape would have been exported as.
+   * Unresolved shape reference. The emitter uses the expected export name
+   * and source range to report a TypeScript error at the reference.
    */
   | { kind: "undescribed"; iri: string; name: string; source?: Range }
-  /** An `rdf:List`, read in order. The bounds are on how many distinct members it has. */
+  /** Ordered RDF list. Bounds apply to distinct members. */
   | ({ kind: "list"; member: ValueType } & Bounds)
   /** `sh:or`, `sh:xone` */
   | { kind: "union"; members: ValueType[] }
@@ -109,10 +104,10 @@ export type Path =
   | { kind: "alternative"; paths: Path[] }
   | { kind: "zeroOrMore" | "oneOrMore" | "zeroOrOne"; path: Path };
 
-/** How many values there may be: `sh:minCount` and `sh:maxCount`. */
+/** Cardinality limits from `sh:minCount` and `sh:maxCount`. */
 export interface Bounds {
   min: number;
-  /** `null` where there is no maximum. */
+  /** `null` means unbounded. */
   max: number | null;
 }
 
@@ -130,29 +125,29 @@ export interface Property {
   value: ValueType;
   /** `sh:description` */
   description?: string;
-  /** `sh:` constraints on the property shape that the type does not express. */
+  /** Property constraints omitted from the generated type. */
   untyped: string[];
-  /** Where the name comes from: the predicate in `sh:path`, or the `sh:name` literal. */
+  /** Source range of the predicate in `sh:path` or the `sh:name` literal for a complex path. */
   source?: Range;
 }
 
 export interface Shape {
   targetClasses: string[];
-  /** `sh:class` on the shape: what every node it describes is an instance of. */
+  /** Classes required by `sh:class` on every mapped node. */
   classes: string[];
   properties: Property[];
-  /** Property shapes that were left out, with the reason. */
+  /** Reasons for skipping property shapes during compilation. */
   skipped: string[];
 }
 
-/** What every shape with a name has, whatever it describes. */
+/** Metadata shared by named object shapes and unions. */
 interface Declaration {
   name: ShapeName;
   iri: string;
   label?: string;
-  /** The classes whose instances `all` maps. */
+  /** Target classes for `all` and `safeAll`. */
   targetClasses: string[];
-  /** `sh:` constraints on the shape itself that the type does not express. */
+  /** Shape constraints and targets omitted from the generated type. */
   untyped: string[];
   /** Where the shape is declared. */
   source?: Range;
@@ -163,7 +158,7 @@ export interface ObjectShape extends Declaration, Shape {
   kind: "object";
 }
 
-/** A shape that is an `sh:or` or `sh:xone` of others: a name for a type, with no object of its own. */
+/** A named `sh:or` or `sh:xone` that returns the selected member's object. */
 export interface UnionShape extends Declaration {
   kind: "union";
   value: ValueType;
@@ -176,22 +171,15 @@ export interface Model {
   shapes: Record<ShapeName, NamedShape>;
 }
 
-/**
- * A property name that is written without quotes: as a key in the generated
- * type, and after a dot in the path of an error.
- */
+/** Names that support unquoted property keys and dot notation in error paths. */
 export const IDENTIFIER = /^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u;
 
-/** Total, because a ShapeName can only come from the model it is looked up in. */
+/** The model builder registers every referenced `ShapeName` before returning the model. */
 export function shapeNamed(model: Model, name: ShapeName): NamedShape {
   return model.shapes[name] as NamedShape;
 }
 
-/**
- * What describes the nodes of a `shape` or `inline` value type: a named
- * union, or a shape with properties and its name. A blank-node shape has
- * none, so its name is `null`.
- */
+/** Resolve a reference to a union or an object shape. Inline objects have a `null` name. */
 export function shapeOf(
   model: Model,
   type: Extract<ValueType, { kind: "shape" | "inline" }>,

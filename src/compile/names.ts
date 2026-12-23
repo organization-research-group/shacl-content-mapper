@@ -6,9 +6,8 @@ import { samePath } from "./graph.ts";
 export const localName = (iri: string) =>
   iri.slice(Math.max(iri.lastIndexOf("#"), iri.lastIndexOf("/"), iri.lastIndexOf(":")) + 1);
 /**
- * The runs of characters that a JavaScript identifier may have, without the
- * underscore and its like. NFKC first writes a character such as `₂`, which an
- * identifier may not have, as the plain `2`.
+ * Normalize names such as `CO₂` to `CO2` before splitting on punctuation.
+ * Treat underscores and other connector punctuation as word boundaries.
  */
 const words = (text: string) =>
   text.normalize("NFKC").match(/(?:(?!\p{Pc})\p{ID_Continue})+/gu) ?? [];
@@ -24,7 +23,7 @@ export function camelCase(text: string): string {
   return identifier(first + tail.map(capitalize).join(""));
 }
 
-/** `base`, or `base` with the first number from 2 that makes it a name not yet taken. Takes the name. */
+/** Reserve `base` or the first unused numbered variant, starting at 2. */
 export function unique(base: string, taken: Set<string>): string {
   let name = base;
   for (let n = 2; taken.has(name); n++) name = `${base}${n}`;
@@ -32,31 +31,25 @@ export function unique(base: string, taken: Set<string>): string {
   return name;
 }
 
-/** The fields that the runtime gives every mapped object, which no property can be called. */
+/** Fields reserved by the runtime. */
 const RESERVED = ["$shape", "$node", "toJSON"];
 
-/** What a property asks to be called, and what that name gives way to, in turn, while another path has it. */
+/** Preferred field name and ordered alternatives for conflicting paths. */
 export interface NameCandidate {
   name: string;
   fallbacks: readonly string[];
   path: Path;
 }
 
-/** A candidate under the name it ended up with, which need not be the one it asked for. */
+/** Collision resolution can change even a literal name, so widen it to `string`. */
 export type Named<Candidate extends NameCandidate> = Omit<Candidate, "name"> & { name: string };
 
 /**
- * The candidates in the same order, each with the name it ends up with.
- *
- * A name that two paths share gives way for both: to the first fallback, and
- * if that is shared as well, to the second. Each round is decided from the
- * names as they stood before it, so the order of the candidates does not
- * matter. Candidates with the same path keep the name, since they read the
- * same values whatever their order.
- *
- * Of those that still share a name, the first keeps it and the rest get a
- * number. The number is chosen with every name known, so that it is not what
- * another property is called.
+ * When different paths request the same name, try the next fallback for
+ * all of them in the same round. This keeps the result independent of the
+ * order of those paths. Number remaining duplicates in source order after
+ * reserving every name, so `title`, `title`, `title2` become `title`,
+ * `title3`, `title2`.
  */
 export function propertyNames<Candidate extends NameCandidate>(
   candidates: readonly Candidate[],

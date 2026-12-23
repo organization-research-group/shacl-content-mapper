@@ -53,9 +53,9 @@ test("an object that no token stands for has no location, and not that of the to
     const range = turtle.objectRange(subject, predicate, object);
     return range && text.slice(range.start, range.end);
   };
-  // `()` is rdf:nil, written with no term. The predicate before it is not where it is.
+  // The implicit `rdf:nil` in `()` must never point to the preceding predicate.
   assert.equal(at(s, `${EX}empty`, nil), undefined);
-  // Members and what follows a list are still found.
+  // Keep positions for list members and subsequent objects.
   assert.equal(at(s, `${EX}list`, namedNode(`${EX}b`)), "ex:b");
   const [head] = turtle.store.getSubjects(namedNode(`${RDF}first`), namedNode(`${EX}a`), null);
   assert.ok(head);
@@ -63,7 +63,7 @@ test("an object that no token stands for has no location, and not that of the to
   const [second] = turtle.store.getObjects(head, namedNode(`${RDF}rest`), null);
   assert.ok(second);
   assert.equal(at(second, `${RDF}first`, nil), undefined);
-  // The end of a list is not written either.
+  // The final `rdf:rest` has an implicit `rdf:nil` too.
   assert.equal(at(second, `${RDF}rest`, nil), undefined);
 });
 
@@ -75,7 +75,7 @@ ex:s ex:one ("apple") ;
   ex:after [ ex:q [ ] ] , ex:l , "m" , () , ex:n .
 `;
   const turtle = parse(text);
-  // Every triple whose object is not a blank node, as the object is written. `-` where it is not.
+  // Expected object tokens for nonblank objects. A dash marks an implicit object.
   const written = turtle.store
     .getQuads(null, null, null, null)
     .filter(({ object }) => object.termType !== "BlankNode")
@@ -89,7 +89,7 @@ ex:s ex:one ("apple") ;
   assert.deepEqual(
     written.sort(),
     [
-      // A literal waits for the token after it, which may be a term itself.
+      // A quoted literal can share a parser callback with the next member.
       `first "5" 5`,
       `first "6" "6"`,
       `first "a" "a"`,
@@ -104,7 +104,7 @@ ex:s ex:one ("apple") ;
       "first d ex:d",
       "first j ex:j",
       "first k ex:k",
-      // `()` among the members of a list, and as an object of its own.
+      // An empty list can occur inside a list or as a standalone object.
       "first nil -",
       "after l ex:l",
       `after "m" "m"`,
@@ -148,7 +148,7 @@ test("a literal written over several lines is located from its first quote to it
         return text.slice(range.start, range.end);
       });
     assert.deepEqual(at("p"), [long], JSON.stringify(eol));
-    // What follows it on its last line is still where it is.
+    // Check the next token on the final line of the literal.
     assert.deepEqual(at("q"), [long, "'x'"], JSON.stringify(eol));
   }
 });

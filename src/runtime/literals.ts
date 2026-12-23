@@ -1,5 +1,4 @@
-// What a literal becomes in JavaScript, and the lexical form it must have
-// to become it.
+// Convert RDF literals to JavaScript values and check their lexical forms.
 
 import type { Literal } from "@rdfjs/types";
 import { booleanOf, numberOf } from "../ir.ts";
@@ -7,8 +6,9 @@ import type { Representation } from "../ir.ts";
 import { describeTerm, type Fail } from "./errors.ts";
 
 /**
- * Value of an `xsd:dateTime` literal. One without a timezone is read as UTC.
- * A `Date` cannot be frozen, and objects share it, so copy it before changing it.
+ * `xsd:dateTime` and `xsd:dateTimeStamp` map to `Date`. A missing timezone
+ * on `xsd:dateTime` means UTC. Copy a date before mutating it because
+ * multiple roots can share the containing object.
  */
 export type DateValue = Date;
 
@@ -18,7 +18,7 @@ export interface LangString {
   readonly language: string;
 }
 
-/** The value of a literal as its representation has it. Fails on a lexical form that is not valid. */
+/** Convert a literal after the caller has checked its datatype. */
 export function literalValue(term: Literal, as: Representation, fail: Fail): unknown {
   const invalid = (what: string) => fail(`${describeTerm(term)} is not a valid ${what}`);
   switch (as) {
@@ -43,22 +43,18 @@ export function literalValue(term: Literal, as: Representation, fail: Fail): unk
 }
 
 /**
- * The lexical form of `xsd:dateTime`, except for what depends on another
- * field: the length of the month, and that 24:00:00 and 14:00 are the last
- * time of day and offset. The groups are year, month, day, hour, minute and
- * second, then the timezone, and the sign, hours and minutes of its offset.
+ * Groups 1–6 capture year through seconds. Group 7 captures the timezone,
+ * and groups 8–10 capture the sign, hours and minutes of a numeric offset.
+ * `dateTime` checks month lengths, midnight and the ±14:00 offset limit.
  */
 const DATE_TIME =
   /^(-?(?:[1-9]\d{3,}|0\d{3}))-(\d\d)-(\d\d)T([01]\d|2[0-4]):([0-5]\d):([0-5]\d(?:\.\d+)?)(Z|([+-])(0\d|1[0-4]):([0-5]\d))?$/;
 
-/**
- * The instant an `xsd:dateTime` names, if it is a valid one. Without a
- * timezone it is read as UTC, so the result does not depend on the machine.
- */
+/** Use UTC for an absent timezone, unless the datatype requires an explicit zone. */
 function dateTime(lexical: string, zoneRequired: boolean): Date | undefined {
   const match = DATE_TIME.exec(lexical);
   if (!match || (zoneRequired && match[7] === undefined)) return undefined;
-  // The groups of the offset are missing when the timezone is Z, or left out.
+  // The offset groups are absent for `Z` and for dates without a timezone.
   const number = (group: number) => Number(match[group] ?? 0);
   const [month, day, hour, minute, second] = [
     number(2),
@@ -71,7 +67,7 @@ function dateTime(lexical: string, zoneRequired: boolean): Date | undefined {
 
   const date = new Date(0);
   date.setUTCFullYear(number(1), month - 1, day);
-  // A month or day that does not exist rolls over into the next one.
+  // Detect invalid dates such as February 30 by checking for calendar rollover.
   const exists = date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
   date.setUTCHours(hour, minute - offset, 0, Math.round(second * 1000));
   const inRange = (hour < 24 || minute + second === 0) && Math.abs(offset) <= 14 * 60;

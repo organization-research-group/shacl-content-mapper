@@ -1,8 +1,5 @@
-// What a SHACL shapes graph declares, read as it is written: the property
-// shapes of a node that are in force, the counts of a property shape, the
-// classes a shape targets, and what a property shape says of its path and
-// name. Nothing here decides what a declaration means for a type. shacl.ts
-// does that, and asks these questions of the graph on the way.
+// Read active property shapes, counts, classes, paths and names from the
+// Turtle graph. `shacl.ts` uses these declarations to infer types.
 
 import type { Term } from "@rdfjs/types";
 import { booleanOf, numberOf } from "../ir.ts";
@@ -15,13 +12,12 @@ import { position } from "./turtle.ts";
 import type { ParsedTurtle } from "./turtle.ts";
 
 /**
- * A declaration in the shapes file that cannot be used. It is a fault of the
- * file, found while the model is built, so no data is involved: a node that
- * does not fit its shape raises the runtime's `ShapeError`, never this.
+ * Invalid declaration in the shapes file. The compiler reports a diagnostic
+ * and the Node loader throws this error during import.
  */
 export class SchemaError extends Error {
   override name = "SchemaError";
-  /** Where the declaration is written, if that is known. */
+  /** Source range of the invalid declaration, when available. */
   readonly range: Range | undefined;
 
   constructor(message: string, range: Range | undefined) {
@@ -30,33 +26,30 @@ export class SchemaError extends Error {
   }
 }
 
-/** A property shape that has a path and a name to go by, and where that name is written. */
+/** Property shape with a parsed path and a proposed field name. */
 export interface Candidate extends NameCandidate {
   propertyShape: Term;
   source: Range | undefined;
 }
 
-/** Questions of one shapes graph, which is read through `graph`. */
+/** Read declarations and their source locations from one shapes file. */
 export function declarations({ content, nodeRange, objectRange }: ParsedTurtle, graph: Reader) {
   const { objects, object, has, subjects, predicates, path } = graph;
 
-  /** The property shapes of a node shape, or nested in a property shape, that are in force. */
+  /** Active property shapes, including nested properties. */
   const properties = (node: Term) =>
     objects(node, SH + "property").filter((each) => {
       const deactivated = object(each, SH + "deactivated");
       return !deactivated || booleanOf(deactivated.value) !== true;
     });
-  /** How many values a property shape allows. */
   const counts = (node: Term): Bounds => ({
     min: count(node, "minCount") ?? 0,
     max: count(node, "maxCount") ?? null,
   });
   /**
-   * A count that a property shape states. It has to be a non-negative
-   * integer, and one that is not is refused here: read as a number it would
-   * be `NaN`, which bounds nothing and is `null` in the embedded model. So is
-   * a count with two values, since which of them bounds the property would
-   * depend on the order they come out of the store.
+   * A count must have one distinct value. Picking the first would make the
+   * result depend on store order. Reject invalid numbers before embedding
+   * the model because JSON converts `NaN` and infinities to `null`.
    */
   function count(node: Term, local: "minCount" | "maxCount"): number | undefined {
     const [value, ...others] = objects(node, SH + local)
@@ -64,7 +57,7 @@ export function declarations({ content, nodeRange, objectRange }: ParsedTurtle, 
       .sort((a, b) => position(a.range) - position(b.range));
     if (!value) return undefined;
     const [second] = others;
-    // A value that is not located itself is reported at the property shape.
+    // Fall back to the property shape when the value has no source token.
     const at = (found: typeof value) => found.range ?? nodeRange(node);
     if (second)
       throw refused(`sh:${local} has ${others.length + 1} values, and can have one`, at(second));
@@ -80,18 +73,17 @@ export function declarations({ content, nodeRange, objectRange }: ParsedTurtle, 
       at(value),
     );
   }
-  /** What a term is, if it is not written as one token. The label of a blank node is the parser's and not in the file. */
+  /** Describe lists and blank nodes without exposing parser-generated IDs. */
   function unwritten(term: Term): string | undefined {
     if (term.termType === "BlankNode") return has(term, RDF + "first") ? "a list" : "a blank node";
     if (term.termType === "NamedNode" && term.value === RDF + "nil") return "an empty list";
   }
-  /** What is wrong with the shapes at `range`. */
   function refused(message: string, range: Range | undefined): SchemaError {
-    // Syntax errors say which line as well, and the loader has nothing else to go by.
+    // Include a line number for the Node loader, which displays only the message.
     const line = range ? ` (line ${content.slice(0, range.start).split(/\r\n|\r|\n/).length})` : "";
     return new SchemaError(message + line, range);
   }
-  /** The classes that `sh:class` names, in the order they are written. */
+  /** Class IRIs from `sh:class`, in source order. */
   const classes = (node: Term): string[] =>
     objects(node, SH + "class")
       .filter((cls) => cls.termType === "NamedNode")
@@ -101,7 +93,7 @@ export function declarations({ content, nodeRange, objectRange }: ParsedTurtle, 
           position(objectRange(node, SH + "class", b)),
       )
       .map((cls) => cls.value);
-  /** The values of a constraint that count. */
+  /** Exclude deactivated properties when counting unused constraints. */
   const values = (node: Term, predicate: string) =>
     predicate === SH + "property" ? properties(node) : objects(node, predicate);
 
@@ -110,9 +102,9 @@ export function declarations({ content, nodeRange, objectRange }: ParsedTurtle, 
     has(node, SH + "property") ||
     has(node, SH + "targetClass");
 
-  /** The classes whose instances a shape is for: those it names, and itself if it is also a class. */
+  /** Include the shape itself as an implicit target class if it is also an `rdfs:Class`. */
   const targetClasses = (node: Term): string[] => {
-    // A class is an IRI. A literal that spells one is not it.
+    // Ignore literals even if their text matches a class IRI.
     const stated = objects(node, SH + "targetClass")
       .filter((cls) => cls.termType === "NamedNode")
       .map((cls) => cls.value);
@@ -120,7 +112,7 @@ export function declarations({ content, nodeRange, objectRange }: ParsedTurtle, 
       node.termType === "NamedNode" && isNodeShape(node) && has(node, RDF + "type", RDFS + "Class");
     return [...new Set(implicit ? [...stated, node.value] : stated)];
   };
-  // Indexed once, from every shape that names a class or is one.
+  // Index explicit and implicit targets once for `sh:class` lookups.
   const targeting = new Map<string, Term[]>();
   for (const subject of [
     ...subjects(SH + "targetClass"),
@@ -130,36 +122,34 @@ export function declarations({ content, nodeRange, objectRange }: ParsedTurtle, 
       const shapes = targeting.get(cls) ?? [];
       if (!shapes.some((shape) => shape.equals(subject))) targeting.set(cls, [...shapes, subject]);
     }
-  /** The shapes that target a class, once each. */
   const shapesTargeting = (cls: string): readonly Term[] => targeting.get(cls) ?? [];
 
-  /** Whether a named node is the subject of no triple, so the file does not say what shape it is. */
+  /** A named shape is unresolved if it never appears as a subject in this file. */
   const isUndescribed = (node: Term) =>
     node.termType === "NamedNode" && predicates(node).length === 0;
 
-  /** A predicate as the Turtle at `range` writes it: `dc:title`, or the IRI itself where that is written out. */
+  /** Preserve the Turtle prefix for disambiguation, or use the full IRI for `<…>`. */
   function written(range: Range | undefined, iri: string): string {
     const token = range && content.slice(range.start, range.end);
     return token && !token.startsWith("<") ? token : iri;
   }
 
   /**
-   * What a property shape says of its path and name, before the names of a
-   * shape are settled against each other. One with no path that can be read,
-   * or no name to go by, is left out, with the reason.
+   * Propose a field name and fallbacks for collision resolution. A missing
+   * path or name produces a comment in the generated interface.
    */
   function candidate(propertyShape: Term): Candidate | { skipped: string } {
     const pathNode = object(propertyShape, SH + "path");
     const parsed = pathNode && path(pathNode);
     const given = object(propertyShape, SH + "name");
-    // Only a single predicate implies a name. Any other path needs sh:name.
+    // Only a single predicate has a local name. Complex paths need `sh:name`.
     const name = given?.value ?? (parsed?.kind === "predicate" ? localName(parsed.iri) : undefined);
     if (pathNode && parsed && name !== undefined) {
       const source =
         parsed.kind === "predicate"
           ? objectRange(propertyShape, SH + "path", pathNode)
           : given && objectRange(propertyShape, SH + "name", given);
-      // The local name of the path, then the predicate as the Turtle writes it.
+      // Try the local name before falling back to the spelling in the source.
       const fallbacks =
         parsed.kind === "predicate"
           ? [camelCase(localName(parsed.iri)), written(source, parsed.iri)]

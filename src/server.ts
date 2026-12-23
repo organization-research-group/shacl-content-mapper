@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// The mapper process: JSON-RPC 2.0 over stdio with Content-Length framing.
-// The host sends requests and the mapper answers them; nothing else flows.
+// The TypeScript host sends JSON-RPC requests over stdio with Content-Length framing.
 
 import type {
   InitializeResult,
@@ -21,10 +20,7 @@ const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
 
-/**
- * A request that is refused, with the code that says why. Anything else
- * thrown is a fault of the mapper: an internal error.
- */
+/** Protocol error with a JSON-RPC status code. Other exceptions become internal errors. */
 class RequestError extends Error {
   readonly code: number;
   constructor(code: number, message: string) {
@@ -35,20 +31,14 @@ class RequestError extends Error {
 
 const invalid = (message: string) => new RequestError(INVALID_PARAMS, message);
 
-/** The params of a request as an object. What its fields hold is still to be checked. */
+/** Check the params object before individual methods validate the fields they use. */
 function fields(method: string, params: unknown): Record<string, unknown> {
   if (typeof params !== "object" || params === null || Array.isArray(params))
     throw invalid(`The params of ${method} are not an object`);
   return { ...params };
 }
 
-// The params are whatever the host sent. Each method checks the fields it reads, and no others.
-
-/**
- * The encoding to give positions in, of those that `initialize` offers.
- * With none that this mapper knows there is no answer: positions in an
- * encoding the host did not offer would be read as another.
- */
+/** Reject initialization if the host and mapper share no position encoding. */
 function offeredEncoding(params: unknown): PositionEncoding {
   const { positionEncodings } = fields("initialize", params);
   if (!Array.isArray(positionEncodings))
@@ -80,7 +70,6 @@ function handle({ method, params }: Request): unknown {
       return null;
     case "transform": {
       const { fileName, content } = transformParams(params);
-      // The host only sends files with a claimed extension, so another one is a mistake in the request.
       if (!isShapesFile(fileName)) throw invalid(`Not a .shapes.ttl file: ${fileName}`);
       return transformShapes(content, encoding);
     }

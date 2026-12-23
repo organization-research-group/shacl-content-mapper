@@ -37,9 +37,9 @@ export interface TransformParams {
 
 /** How positions inside a mapped span relate to the original. */
 export const SpanMapKind = {
-  /** Same text on both sides; interior positions map one-to-one. */
+  /** Identical text with a one-to-one mapping of interior positions. */
   Verbatim: 0,
-  /** Mapped as a whole; interior positions clamp to the ends. */
+  /** Map the entire span as a unit and clamp interior positions to its endpoints. */
   Atom: 1,
   /** Atom geometry, and both texts name the same logical entity. */
   Alias: 2,

@@ -1,4 +1,4 @@
-// Which member of a union a term is read as.
+// Union selection for `sh:or` and `sh:xone`.
 
 import type { DatasetCore, Term } from "@rdfjs/types";
 import { shapeOf } from "../ir.ts";
@@ -7,16 +7,13 @@ import { ofAll, ofAny } from "./classes.ts";
 import { FIRST, follow, isNil, isNode, isOfKind, sameTerm } from "./paths.ts";
 
 /**
- * The ways a union member can claim a term, from the closest. A literal of the
- * member's datatype, one of its enumerated values or a node whose types are the
- * member's classes is exact. A node with a type that is a subclass of one is
- * inherited. The rest say less each: that the term is a list, a kind of
- * term, a node, or nothing at all.
+ * Match categories in priority order. An exact match uses the datatype,
+ * an `sh:in` entry or a direct `rdf:type`. A subclass match is inherited.
  */
 const FITS = ["exact", "inherited", "list", "kind", "node", "anything"] as const;
 type Fit = (typeof FITS)[number];
 
-/** The union member with the closest claim to a term, and of several as close, the first. */
+/** Select the highest-ranked match. Declaration order breaks ties. */
 export function choose(
   model: Model,
   dataset: DatasetCore,
@@ -33,10 +30,9 @@ export function choose(
 }
 
 /**
- * How a union member claims a term, if it does, judged without reading the
- * term's properties. Shapes are told apart by class, the only cheap signal:
- * every `sh:class`, or without any, one of the target classes. A shape with
- * neither claims any node.
+ * Rank a member before mapping its properties. For object shapes, require
+ * all explicit `sh:class` values. Otherwise, match any target class. A shape
+ * with neither restriction accepts any IRI or blank node.
  */
 function fit(model: Model, dataset: DatasetCore, term: Term, type: ValueType): Fit | undefined {
   const when = (claims: boolean, fit: Fit) => (claims ? fit : undefined);

@@ -1,9 +1,6 @@
-// Turtle parsing with source positions.
-//
-// N3.js does not attach positions to quads. This module recovers the ones
-// the mapper needs from two public hooks: the parser's token callbacks, and
-// a data factory that notes which token was being processed when a blank
-// node or quad was created.
+// N3.js emits quads without source positions. Token callbacks track the
+// current input, and the data factory records the corresponding ranges
+// when the parser creates blank nodes and quads.
 
 import { DataFactory, Parser, Store, type Token } from "n3";
 import type {
@@ -23,21 +20,21 @@ export interface TurtleError {
 }
 
 export interface ParsedTurtle {
-  /** The source that the ranges are offsets into. */
+  /** Original Turtle source for all ranges. */
   content: string;
   store: Store;
-  /** Where a node is declared: its token as a statement's subject, or the `[` of a blank node. */
+  /** Subject token of a named node or opening `[` of an anonymous blank node. */
   nodeRange(node: Term): Range | undefined;
-  /** Where the object of a triple is written. For a `[ ... ]` object, its opening bracket. */
+  /** Object token or opening `[` of an inline blank node. */
   objectRange(subject: Term, predicate: string, object: Term): Range | undefined;
 }
 
-/** Where a range starts, to sort by: what has no place in the file comes after everything that has. */
+/** Sort declarations without a source range last. */
 export const position = (range: { start: number } | undefined) => range?.start ?? Infinity;
 
 export type ParseResult = { ok: true; turtle: ParsedTurtle } | { ok: false; error: TurtleError };
 
-/** What N3.js throws. Lexer errors carry a line but no token. */
+/** N3.js lexer errors include a line number but no token. */
 interface N3Error extends Error {
   context: { token?: Token; line: number };
 }
@@ -52,7 +49,6 @@ export function parseTurtle(content: string): ParseResult {
     ...Array.from(content.matchAll(/\r\n|\r|\n/g), (eol) => eol.index + eol[0].length),
   ];
   const lineStart = (line: number) => lineStarts[line - 1] ?? content.length;
-  // A long string can end on another line than it starts on.
   const rangeOf = (token: Token): Range => ({
     start: lineStart(token.line) + token.start,
     end: lineStart(token.endLine ?? token.line) + token.end,
@@ -64,12 +60,11 @@ export function parseTurtle(content: string): ParseResult {
   let subjectToken: Token | undefined; // first token of the current statement
   let atStatementStart = true;
   let directiveTokens = 0; // tokens left in a PREFIX or BASE directive
-  // Which token an object was written as. An IRI or a number in a list makes
-  // its triple while its own token is processed. Everything else makes it
-  // later: at the punctuation that follows, or for a string, at the next
-  // token, which may be the next member of a list and make a triple too.
+  // N3.js can emit two list triples while processing one token. In `("x" ex:y)`,
+  // the parser waits for a possible language tag or datatype after `"x"`, then
+  // emits both triples when it sees `ex:y`. Keep both token ranges available.
   let currentTerm: Token | undefined; // the IRI, prefixed name or literal being processed
-  let waitingTerm: Token | undefined; // the last one that made no triple while it was
+  let waitingTerm: Token | undefined; // previous term awaiting its quad callback
   let lastBlankNode: BlankNode | undefined; // made while processing the current token
 
   const hooks = {
@@ -106,8 +101,8 @@ export function parseTurtle(content: string): ParseResult {
     onTokenEnd(token: Token) {
       // A `[` inside a list creates the list cell first and the node last.
       if (token.type === "[" && lastBlankNode) nodeRanges.set(key(lastBlankNode), rangeOf(token));
-      // What comes before a bracket is a predicate, or a member whose triple is made by now.
-      // Neither is where a later object is: `ex:p ()` is rdf:nil, which no token stands for.
+      // An opening bracket starts a new object. In `ex:p ()`, for example,
+      // the implicit `rdf:nil` must never inherit the range of `ex:p`.
       if (token.type === "(" || token.type === "[") waitingTerm = undefined;
       else if (currentTerm) waitingTerm = currentTerm;
       currentTerm = undefined;
@@ -129,12 +124,12 @@ export function parseTurtle(content: string): ParseResult {
       if (subject.termType === "NamedNode" && subjectToken && !nodeRanges.has(key(subject)))
         nodeRanges.set(key(subject), rangeOf(subjectToken));
       if (object.termType !== "BlankNode") {
-        // A term that has waited is the older, so its triple is the first to be
-        // made. A token locates one object, and rdf:nil at the end of a list none.
+        // Consume the pending token first. Each token locates at most one object,
+        // and the implicit `rdf:nil` at the end of a list has no source token.
         const token = waitingTerm ?? currentTerm;
         if (waitingTerm) waitingTerm = undefined;
         else currentTerm = undefined;
-        // A triple written again is still where it was first written.
+        // Preserve the first occurrence of a repeated triple.
         const triple = tripleKey(subject, predicate.value, object);
         if (token && !objectRanges.has(triple)) objectRanges.set(triple, rangeOf(token));
       }

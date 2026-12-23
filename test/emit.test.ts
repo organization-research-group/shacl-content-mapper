@@ -4,7 +4,7 @@ import test from "node:test";
 import { transformShapes } from "../src/compile/transform.ts";
 import { PREFIXES } from "./helpers.ts";
 
-/** What the shapes in a snippet become. A test that checks offsets passes its whole source to `transformShapes`. */
+/** Emit types for a snippet. Offset tests pass the complete source to `transformShapes`. */
 const transformed = (body: string) => transformShapes(PREFIXES + body);
 
 const fixture = (name: string) =>
@@ -61,7 +61,7 @@ test("a boolean in sh:in is a literal type only when its lexical form is valid",
   assert.ok(text.includes("readonly written: readonly (true | false)[];"), text);
   assert.ok(text.includes("readonly digits: readonly (true | false)[];"), text);
   assert.ok(text.includes("readonly on: readonly (true)[];"), text);
-  // Not `false`: the runtime gives no value for it at all.
+  // An invalid boolean fails conversion, so emitting `false` would be misleading.
   assert.ok(text.includes("readonly wrong: readonly (boolean)[];"), text);
   assert.ok(text.includes("readonly mixed: readonly (boolean | false)[];"), text);
 });
@@ -97,7 +97,7 @@ test("sh:nodeKind alone is typed by the kinds of term it allows", () => {
     "readonly d: readonly ($rt.IRI | $rt.BlankNode)[];",
     "readonly e: $rt.IRI | $rt.Literal | undefined;",
     "readonly f: readonly ($rt.BlankNode | $rt.Literal)[];",
-    // Beside sh:node the kind is checked, and the type is the shape's.
+    // `sh:nodeKind` adds a runtime check and preserves the referenced shape type.
     "readonly g: readonly S[];",
   ])
     assert.ok(text.includes(line), `missing: ${line}\n\n${text}`);
@@ -170,7 +170,7 @@ test("shapes are exported in source order", () => {
     text,
     /readonly involved: readonly \(AcademicArticleShape \| ArticleShape \| .* \| PersonShape\)\[\];/,
   );
-  // sh:nodeKind sh:IRI beside sh:node or sh:or leaves the type as it is.
+  // An IRI restriction preserves the object or union type.
   assert.ok(text.includes("readonly author: readonly PersonShape[];"));
   assert.ok(text.includes("readonly publisher: readonly (PublisherShape | JournalShape)[];"));
 });
@@ -186,7 +186,7 @@ test("every mapping links an identifier to the token it came from", () => {
       previousEnd = virtualStart + virtualLength;
       const identifier = text.slice(virtualStart, previousEnd);
       const token = source.slice(originalStart, originalStart + originalLength);
-      // A property named by its predicate as written is a quoted key.
+      // A prefixed predicate needs a quoted property key.
       assert.match(identifier, /^([\p{L}_$][\p{L}\p{N}_$]*|"[^"]+")$/u);
       // A prefixed name, an <IRI>, the opening bracket of a blank node, or an sh:name literal.
       assert.match(
@@ -195,7 +195,7 @@ test("every mapping links an identifier to the token it came from", () => {
         `${identifier} -> ${JSON.stringify(token)}`,
       );
     }
-    // Shape names map to their declaration; properties to the object of sh:path.
+    // Shape names point to their declaration. Property names point to the path predicate.
     const pairs = mappings.map(
       ([vs, vl, os, ol]) => `${text.slice(vs, vs + vl)} <- ${source.slice(os, os + ol)}`,
     );
@@ -210,7 +210,7 @@ test("every mapping links an identifier to the token it came from", () => {
       assert.ok(pairs.includes("BookShape <- :BookShape"));
       assert.ok(pairs.includes("title <- dc:title"));
       assert.ok(pairs.includes("issuer <- bibo:issuer"));
-      // Three property shapes have the path dc:isPartOf. Each property goes to its own.
+      // Each of the three `dc:isPartOf` fields must point to its own declaration.
       const subjects = (property: string) =>
         mappings
           .filter(([vs, vl]) => text.slice(vs, vs + vl) === property)
@@ -268,7 +268,7 @@ test("a count that is not one becomes a diagnostic at its value", () => {
   assert.equal(mappings, undefined);
   assert.equal(diagnostics?.length, 1);
   const [diagnostic] = diagnostics!;
-  // Not the code of a syntax error.
+  // Distinguish schema errors from syntax errors.
   assert.equal(diagnostic!.code, 2);
   assert.equal(diagnostic!.messageText, `sh:maxCount "one" is not a non-negative integer (line 4)`);
   assert.equal(source.slice(diagnostic!.start, diagnostic!.start + diagnostic!.length), `"one"`);
@@ -281,7 +281,7 @@ test("a count that is not one becomes a diagnostic at its value", () => {
     `"one"`,
   );
 
-  // A list has no token of its own. The diagnostic is at the property shape, not the top of the file.
+  // Without a token for the list, highlight the property shape.
   const [atShape] = transformShapes(source.replace(`"one"`, "( 1 )")).diagnostics!;
   assert.equal(atShape!.messageText, "sh:maxCount is a list, not a non-negative integer (line 4)");
   assert.equal(source.slice(atShape!.start, atShape!.start + atShape!.length), "[");
@@ -294,7 +294,7 @@ test("a literal written over several lines gives spans and diagnostics of its wh
       : Buffer.from(source, "utf8")
           .subarray(start, start + length)
           .toString("utf8");
-  // A negative length is not a response that tsc accepts.
+  // TypeScript rejects negative span lengths.
   const long = `"""é one\ntwo\n  three ☕"""`;
   for (const encoding of ["utf-16", "utf-8"] as const) {
     const count = `${PREFIXES}ex:S a sh:NodeShape ;\n  sh:property [ sh:path ex:p ; sh:maxCount ${long} ] .\n`;
@@ -308,7 +308,7 @@ test("a literal written over several lines gives spans and diagnostics of its wh
     assert.ok(unparsed);
     assert.equal(slice(syntax, unparsed.start, unparsed.length, encoding), long);
 
-    // The name of a property is mapped to where it is written, which here is a long string.
+    // The field name maps to a multiline `sh:name` literal.
     const name = `"""na\nme"""`;
     const named = `${PREFIXES}ex:S a sh:NodeShape ;\n  sh:property [ sh:path ( ex:a ex:b ) ; sh:name ${name} ] .\n`;
     const { text, mappings } = transformShapes(named, encoding);

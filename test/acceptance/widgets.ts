@@ -1,6 +1,4 @@
-// What an application does with the small fixture. `acceptance.test.ts`
-// type-checks this file through the mapper and runs it through the loader,
-// so each value is seen with the type the shapes file gives it.
+// Exercise the small fixture through the TypeScript mapper and Node loader.
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -29,7 +27,7 @@ test("a widget has its maker, its origin and its steps in order", () => {
 
   const name: string | undefined = widget.maker?.fullName;
   assert.equal(name, "Ada");
-  // The same name by the path from the widget.
+  // The sequence path `ex:maker/ex:name` reaches the same value.
   assert.equal(widget.makerName, name);
 
   const country: string | undefined = widget.origin?.country;

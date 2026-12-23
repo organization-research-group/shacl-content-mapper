@@ -5,8 +5,8 @@ import { RecordShape } from "./music.shapes.ttl";
 const data = readFileSync(new URL("./data.ttl", import.meta.url), "utf8");
 const store = new Store(new Parser().parse(data));
 
-// Every record is mapped in full before any is returned. One that does not
-// fit its shape comes back as an error, never as a value of the wrong type.
+// A missing release date keeps Smile out of the results. We can still
+// print Surf's Up and report the error below.
 const { values: records, errors } = RecordShape.safeAll(store);
 
 for (const { title, artist, issued, tracks } of records) {

@@ -1,8 +1,5 @@
-// What the tests share: the prefixes their Turtle is written with, and the
-// steps from Turtle to a model, to shape objects and to data.
-//
-// `parse` takes a whole document and adds nothing to it, so offsets into the
-// source hold. The others take a snippet and put PREFIXES before it.
+// `parse` preserves source offsets by taking a complete Turtle document.
+// `model`, `shapes` and `data` prepend the shared prefixes to a snippet.
 
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -32,18 +29,18 @@ export function parse(source: string): ParsedTurtle {
   return result.turtle;
 }
 
-/** The model of the shapes in a snippet. */
+/** Compile a shapes snippet. */
 export const model = (body: string): Model => buildModel(parse(PREFIXES + body));
 
-/** The shape of that name in a model, which has to be one with properties. */
+/** Look up a named shape and assert that it defines an object. */
 export function objectShape(shapes: Model["shapes"], name: string): ObjectShape {
   const shape = shapes[name as ShapeName];
   assert.ok(shape?.kind === "object", `${name} is not a shape with properties`);
   return shape;
 }
 
-/** The shape objects of the shapes in a snippet, by exported name. */
+/** Compile and instantiate a shapes snippet. */
 export const shapes = (body: string): Record<string, Shape<unknown>> => instantiate(model(body));
 
-/** The triples in a snippet. */
+/** Parse a data snippet into an N3 store. */
 export const data = (body: string): Store => new Store(new Parser().parse(PREFIXES + body));

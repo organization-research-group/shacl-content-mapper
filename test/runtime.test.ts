@@ -11,7 +11,7 @@ const { WidgetShape } = instantiate(
 );
 assert.ok(WidgetShape);
 
-// The generated interfaces are what type these objects in real use.
+// The acceptance tests use the generated interfaces for these objects.
 const widget = (store: Store, node: string) => WidgetShape.from(store, EX + node) as any;
 
 test("a mapped object has what the generated types promise", () => {
@@ -57,7 +57,7 @@ test("a node is mapped in full, so one it leads to that does not fit fails it", 
     /MakerShape\.fullName of <http:\/\/example\.org\/m>: expected exactly 1 value\(s\), found 0/;
   assert.throws(() => WidgetShape.from(store, `${EX}w`), noName);
   assert.throws(() => WidgetShape.all(store), noName);
-  // Every property holds its value, so nothing is left to read or to fail.
+  // All properties have already been materialized.
   const tooth = widget(data(`ex:w2 ex:label "Tooth" ; ex:status "draft" .`), "w2");
   for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(tooth)))
     assert.equal(descriptor.get, undefined);
@@ -90,7 +90,7 @@ test("a ShapeError says which node was asked for, and where the value that does 
     reason: `"heavy"^^<http://www.w3.org/2001/XMLSchema#string> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#decimal>`,
     message: `WidgetShape.weight of <${EX}w>: "heavy"^^<http://www.w3.org/2001/XMLSchema#string> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#decimal>`,
   });
-  // Through a set, then to the third member of a list.
+  // Cross a multivalued property, then select the third list member.
   const tooth = `ex:w ex:part ex:w2 . ex:w2 ex:label "Tooth" ; ex:status "draft"`;
   assert.deepEqual(
     failure(`${tooth} ; ex:makers ( ex:ada ex:ada ex:bo ) . ex:ada ex:name "Ada" .`),
@@ -103,7 +103,7 @@ test("a ShapeError says which node was asked for, and where the value that does 
       message: `MakerShape.fullName of <${EX}bo>: expected exactly 1 value(s), found 0 (part.makers[2].fullName of <${EX}w>)`,
     },
   );
-  // A member of a list, and a property that is not an identifier.
+  // Combine a list index with a quoted property name.
   assert.partialDeepStrictEqual(failure(`ex:w ex:steps ( "cut" 2 ) .`), {
     path: ["steps", 1],
     message: `WidgetShape.steps[1] of <${EX}w>: "2"^^<http://www.w3.org/2001/XMLSchema#integer> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#string>`,
@@ -115,7 +115,7 @@ test("a ShapeError says which node was asked for, and where the value that does 
       message: `MakerShape["ex:alias"] of <${EX}m>: "1"^^<http://www.w3.org/2001/XMLSchema#integer> is not a literal of datatype <http://www.w3.org/2001/XMLSchema#string> (maker["ex:alias"] of <${EX}w>)`,
     },
   );
-  // A path may start with such a property.
+  // A quoted property can also start the path.
   const [ada, bo] = data(`ex:ada ex:knows ex:bo .`)
     .getQuads(null, null, null, null)
     .flatMap((quad) => [quad.subject, quad.object]);
@@ -164,7 +164,7 @@ test("safeFrom and safeAll return a node that does not fit as an error", () => {
 });
 
 test("safeAll gives each target that leads to a node that does not fit an error of its own", () => {
-  // Two widgets by a maker without a name, and a third by another.
+  // Two widgets share a maker with a missing name. The third has a different maker.
   const store = data(`
     ex:a a ex:Widget ; ex:label "A" ; ex:status "final" ; ex:maker ex:anon .
     ex:b a ex:Widget ; ex:label "B" ; ex:status "final" ; ex:part ex:a .
@@ -185,7 +185,7 @@ test("safeAll gives each target that leads to a node that does not fit an error 
 });
 
 test("an object that leads to a failure is not returned, for whichever root it was read", () => {
-  // Mapping ex:a maps its part ex:p, which points back at ex:a, before ex:a fails at its origin.
+  // The cycle through ex:p closes before the mapper detects the error in ex:a's origin.
   const store = data(`
     ex:a a ex:Widget ; ex:label "A" ; ex:status "final" ; ex:part ex:p ; ex:origin [] .
     ex:p a ex:Widget ; ex:label "P" ; ex:status "final" .
@@ -205,7 +205,7 @@ test("an object that leads to a failure is not returned, for whichever root it w
 });
 
 test("a node that cannot be mapped is read once, and fails each root that leads to it", () => {
-  // ex:x is a part of two widgets. Its parts-of lead back to them before its steps fail it.
+  // Both parent widgets reference ex:x before the mapper checks its invalid steps.
   const store = data(`
     ex:a a ex:Widget ; ex:label "A" ; ex:status "final" ; ex:part ex:x ; ex:maker ex:ada .
     ex:b a ex:Widget ; ex:label "B" ; ex:status "final" ; ex:part ex:x .
@@ -221,7 +221,7 @@ test("a node that cannot be mapped is read once, and fails each root that leads 
   };
 
   const { values, errors } = WidgetShape.safeAll(counting);
-  // The widget that shares only the maker is mapped.
+  // The shared maker is valid, so the unrelated widget still maps.
   assert.deepEqual(
     values.map((each: any) => [each.label, each.maker.fullName]),
     [["C", "Ada"]],
@@ -233,7 +233,7 @@ test("a node that cannot be mapped is read once, and fails each root that leads 
   ]);
   assert.equal(labelsOfX, 1);
 
-  // Nothing is kept between calls.
+  // The next call starts with an empty cache.
   store.removeQuads(store.getQuads(`${EX}x`, `${EX}steps`, null, null));
   const repaired = WidgetShape.safeAll(store);
   assert.deepEqual(repaired.errors, []);
@@ -285,7 +285,7 @@ test("from maps the node it is given, and all maps each target once", () => {
     things.map((thing: any) => thing.$node.value.slice(EX.length)).sort();
   assert.deepEqual(nodes(Thing.all(store)), ["a", "both"]);
   assert.deepEqual(Thing.all(data(`ex:other a ex:C .`)), []);
-  // A node need not be a target, and may be given as a term.
+  // `from` accepts an RDF/JS term outside the target classes.
   assert.deepEqual(nodes((Thing.from(store, `${EX}other`) as any).next), ["both"]);
   assert.deepEqual(nodes([Thing.from(store, store.getSubjects(null, null, null)[0]!)]), ["both"]);
 });
@@ -300,7 +300,7 @@ test("a node shared by two objects, or reached again through a cycle, is one obj
   assert.equal(w.part[0].maker, w.maker);
   const [first, second] = WidgetShape.all(store) as any[];
   assert.equal(first.maker, second.maker);
-  // Each call makes its own.
+  // Object identity is local to a single call.
   assert.notEqual(widget(store, "w"), w);
 });
 
@@ -335,7 +335,7 @@ test("objects, arrays and language strings cannot be changed, since roots share 
   assert.deepEqual([second.maker.fullName, second.maker["ex:alias"]], ["Ada", ["A"]]);
 });
 
-/** The dataset, and how many times it has been asked for quads. */
+/** Wrap a dataset to count calls to `match`. */
 function counted(store: Store): { dataset: Store; queries: () => number } {
   let queries = 0;
   const dataset = Object.create(store) as Store;
@@ -390,7 +390,7 @@ test("in a dense graph each node is read once, also when one of them fails the r
   WidgetShape.all(alone.dataset);
   const none = counted(data(""));
   WidgetShape.all(none.dataset);
-  // Finding the targets costs the same whatever there is to find. The rest read the widget.
+  // Subtract the fixed cost of target selection to count queries per widget.
   const finding = none.queries();
   const each = alone.queries() - finding;
 
@@ -410,7 +410,7 @@ test("in a dense graph each node is read once, also when one of them fails the r
 test("a failure at the end of many ways through shared nodes is passed on once to each", () => {
   const { N } = shapes(`ex:N a sh:NodeShape ;
     sh:property [ sh:path ex:next ; sh:node ex:N ] , [ sh:path ex:size ; sh:datatype xsd:integer ] .`);
-  // Both nodes of a layer lead to both of the next, so the ways to the last double with each layer.
+  // Each node links to both nodes in the next layer. The number of paths doubles per layer.
   const layers = 60;
   const triples = Array.from(
     { length: layers },
@@ -460,9 +460,9 @@ test("JSON holds a nested shape in full, and only names a named node whose shape
   });
   assert.equal(json.origin.country, "NL");
   assert.equal(json.maker.fullName, "Ada");
-  // A part is a widget inside a widget, so its name stands for it.
+  // The nested widget repeats the root shape, so JSON contains a reference.
   assert.deepEqual(json.part, [{ $shape: "WidgetShape", $node: named("w2") }]);
-  // Written on its own, it is whole.
+  // Serializing the part separately includes all its fields.
   assert.equal(JSON.parse(JSON.stringify(w.part[0])).label, "Tooth");
 });
 
@@ -518,7 +518,7 @@ test("JSON of books and their authors does not grow with the ways from one to an
     book.author.map((author: any) => author.name),
     five.map(() => "Someone"),
   );
-  // An author's books are named, not written again.
+  // Each author's books serialize as references.
   assert.deepEqual(Object.keys(book.author[0].books[1]), ["$shape", "$node"]);
   assert.ok(text.length < 4_000, `${text.length} characters`);
 });
@@ -533,7 +533,7 @@ test("a property shape that two shapes share checks its values in whichever is d
     const [friend] = (A.from(data(`ex:a ex:friend ex:b . ex:b ex:friend ex:b .`), `${EX}a`) as any)
       .friend;
     assert.equal(friend.friend[0], friend);
-    // The friend of a friend is a B as well, so it cannot be a literal.
+    // The recursive reference must still enforce the node kind.
     assert.throws(
       () => A.from(data(`ex:a ex:friend ex:b . ex:b ex:friend "nobody" .`), `${EX}a`),
       /B\.friend of <.*b>: "nobody"\S* is not a node for B \(friend\.friend of <.*a>\)$/,
@@ -585,7 +585,7 @@ test("a literal must have the lexical form of its datatype", () => {
       sh:property [ sh:path ex:dateTime ; sh:datatype xsd:dateTime ] ;
       sh:property [ sh:path ex:dateTimeStamp ; sh:datatype xsd:dateTimeStamp ] .`);
   assert.ok(Reading);
-  /** The values of the property named after a datatype, for literals with the given lexical forms. */
+  /** Map literals with the supplied lexical forms through the corresponding datatype field. */
   const read = (datatype: string, ...forms: string[]) => {
     const literals = forms.map((form) => `"${form}"^^xsd:${datatype}`);
     return (Reading.from(data(`ex:r ex:${datatype} ${literals.join(", ")} .`), `${EX}r`) as any)[
@@ -604,7 +604,7 @@ test("a literal must have the lexical form of its datatype", () => {
   assert.deepEqual(read("double", "1.5e3", "INF", "-INF", "NaN"), [1500, Infinity, -Infinity, NaN]);
   rejects("double", /is not a valid number/, ["Infinity", "0x10", "1e", "inf"]);
 
-  // So that a time read in the local zone would not be the same as one read as UTC.
+  // Use a non-UTC timezone to catch accidental local time conversion.
   process.env.TZ = "America/New_York";
   const instants = (datatype: string, ...forms: string[]) =>
     read(datatype, ...forms).map((date: Date) => date.toISOString());
@@ -651,7 +651,7 @@ test("a number in sh:in is matched as the term it is written as, and returned as
     limits(`"INF"^^xsd:double, "-INF"^^xsd:double, "NaN"^^xsd:double, "1e999"^^xsd:double, 0`),
     [...[Infinity, -Infinity, NaN, Infinity, 0]],
   );
-  // The same number written another way is another term.
+  // A different datatype makes zero a distinct RDF term.
   assert.throws(() => limits(`"0"^^xsd:double`), /is not one of/);
 });
 
@@ -662,7 +662,7 @@ test("a boolean in sh:in is returned as its value, and one that is not valid mat
   assert.ok(Switch);
   const on = (values: string) => (Switch.from(data(`ex:s ex:on ${values} .`), `${EX}s`) as any).on;
   assert.deepEqual(on(`true, "0"^^xsd:boolean, "1"^^xsd:boolean`), [true, false, true]);
-  // It is in the list, so it is the list's type that has to allow for it having no value.
+  // The term matches the enumeration but fails boolean conversion.
   assert.throws(
     () => on(`"yes"^^xsd:boolean`),
     /Switch\.on of <.*s>: "yes"\S* is not a valid boolean$/,
@@ -705,7 +705,7 @@ test("a named union maps a node as the member that claims it, and loads its own 
     ex:odd a ex:Read ; ex:in ex:b . ex:twice a ex:BookClass, ex:Read ; ex:title "1", "2" .
     ex:into a ex:ChapterClass ; ex:in ex:odd .`);
 
-  // The object is the member's own, whichever way it is come to.
+  // Direct and union references share the selected member's object.
   const shelf = Shelf.from(store, `${EX}shelf`) as any;
   assert.equal(shelf.first, shelf.book);
   assert.equal(shelf.first.$shape, "Book");
@@ -715,7 +715,7 @@ test("a named union maps a node as the member that claims it, and loads its own 
   );
   assert.equal((Reading.from(store, `${EX}c`) as any).in.title, "U");
 
-  // Its targets are its own. A node that is given need not be one, and has to be some member.
+  // The union selects its own batch targets. `from` only requires a matching member.
   const { values, errors } = Reading.safeAll(store) as any;
   assert.deepEqual(values.map((each: any) => each.$node.value.slice(EX.length)).sort(), ["b", "c"]);
   assert.deepEqual(
@@ -786,7 +786,7 @@ test("a union takes the member with the closest claim to a value, wherever it is
     ex:book a ex:BookClass ; ex:title "Title" .
     ex:broken ex:termLast ex:twice . ex:twice a ex:BookClass ; ex:title "One", "Two" .`);
 
-  // A book is a Book beside each member that would take any node.
+  // A class match outranks generic node matches.
   const shelf = Shelf.from(store, `${EX}shelf`) as any;
   for (const property of ["termFirst", "termLast", "iriFirst", "iriLast", "noteFirst", "noteLast"])
     assert.deepEqual(
@@ -795,7 +795,7 @@ test("a union takes the member with the closest claim to a value, wherever it is
       property,
     );
 
-  // Then a list, an IRI, a node and a term, in that order.
+  // Check the remaining priorities from list to unrestricted term.
   const what = (value: any) =>
     Array.isArray(value)
       ? value
@@ -806,7 +806,7 @@ test("a union takes the member with the closest claim to a value, wherever it is
     new Set(["Book", `${EX}plain`, "Note", "abc", "Literal 5", ["a", "b"], []]),
   );
 
-  // The choice stands: a book that does not fit is not taken as a term instead.
+  // Failure in the selected book shape prevents fallback to a generic term.
   const broken = Shelf.safeFrom(store, `${EX}broken`);
   assert.ok(!broken.success);
   assert.deepEqual(
@@ -833,7 +833,7 @@ test("an instance of a subclass is a target, and in a union the shape of its own
   const store = data(classes);
   const names = (nodes: any[]) => nodes.map((each) => each.$node.value.slice(EX.length)).sort();
 
-  // Each once, though ex:both is found by two classes.
+  // `ex:both` matches two target classes and appears once.
   assert.deepEqual(names(Part.all(store)), ["both", "gear", "part", "sprocket"]);
   assert.deepEqual(names(Gear.all(store)), ["both", "gear", "sprocket"]);
 
@@ -849,13 +849,13 @@ test("an instance of a subclass is a target, and in a union the shape of its own
     ) as any;
     return [box.holds.$shape, box.keeps.$shape];
   };
-  // Its own class counts for more than a class above it, in either order.
+  // Direct membership outranks inherited membership in either order.
   assert.deepEqual(chosen("gear"), ["Gear", "Gear"]);
   assert.deepEqual(chosen("part"), ["Part", "Part"]);
-  // With as close a claim on both sides, the member written first is taken.
+  // Declaration order breaks ties.
   assert.deepEqual(chosen("both"), ["Part", "Gear"]);
   assert.deepEqual(chosen("sprocket"), ["Part", "Gear"]);
-  // A type that is a literal spelling the class is not the class. all() agrees.
+  // Both batch selection and union matching ignore literal class names.
   store.addQuads(
     new Parser().parse(
       `<${EX}spelt> a "${EX}GearClass", "${EX}Sub" . <${EX}Sub> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <${EX}GearClass> .`,
@@ -882,7 +882,7 @@ test("sh:nodeKind alone gives the term: an IRI as a string, a blank node or lite
     ex:Thing a sh:NodeShape ;
       sh:property ${kinds.map((kind) => `[ sh:path ex:${kind} ; sh:name "${kind.toLowerCase()}" ; sh:maxCount 1 ; sh:nodeKind sh:${kind} ]`)} .`);
   assert.ok(Thing);
-  /** What each kind of property makes of a term, or that it does not take it. */
+  /** Check the representation or rejection of a term for each node kind. */
   const read = (term: string) =>
     kinds.map((kind) => {
       const result = Thing.safeFrom(data(`ex:t ex:${kind} ${term} .`), `${EX}t`) as any;
@@ -928,7 +928,7 @@ test("a value of a class with no one shape is the node: an IRI as a string, a bl
   const ada = ". ex:ada a ex:Agent";
   assert.equal(thing(`ex:owner ex:ada ${ada}`).owner, `${EX}ada`);
   assert.equal(thing(`ex:owner [ a ex:Agent ]`).owner.termType, "BlankNode");
-  // No shape says what an instance is, and it has to be one all the same.
+  // Membership is required even when no shape targets the class.
   for (const value of ["ex:ada", "[]", `"Ada"`, "[ a ex:Other ]"])
     assert.throws(
       () => thing(`ex:owner ${value}`),
@@ -940,7 +940,7 @@ test("a value of a class with no one shape is the node: an IRI as a string, a bl
     () => thing(`ex:named [ a ex:Agent ]`),
     /Thing\.named of <.*t>: _:\S+ is not an IRI$/,
   );
-  // An instance is a node and never a literal, so nothing fits both.
+  // A literal cannot satisfy a class constraint.
   assert.throws(() => thing(`ex:nothing "Ada"`), /is not an instance of <.*Agent>$/);
   assert.throws(
     () => thing(`ex:nothing ex:ada ${ada}`),
@@ -999,7 +999,7 @@ test("a value where the shape is not described fails the mapping", () => {
     /<http:\/\/example\.org\/ada> is not .*a node for <http:\/\/example\.org\/PersonShap>, which the shapes file does not describe/;
   assert.throws(() => book("b1"), message);
   assert.throws(() => book("b3"), message);
-  // Nothing has to be converted, and the other members of a union still work.
+  // Absent values and other union members can still map.
   const fits = data(`ex:b2 a ex:BookClass ; ex:about ex:b3 . ex:b3 a ex:BookClass .`);
   assert.deepEqual((Book.from(fits, `${EX}b2`) as any).author, []);
   assert.deepEqual(
@@ -1044,7 +1044,7 @@ test("counts on the members of a list count its distinct terms", () => {
   assert.ok(TeamShape);
   const team = (turtle: string) => TeamShape.from(data(`ex:t ${turtle} .`), `${EX}t`) as any;
 
-  // A member that is repeated is one value node, and both entries are returned.
+  // The repeated term counts once and appears twice in the array.
   assert.deepEqual(team(`ex:lead ( ex:ada ex:ada )`).lead, [`${EX}ada`, `${EX}ada`]);
   assert.throws(
     () => team(`ex:lead ( ex:ada ex:bo )`),
@@ -1054,7 +1054,7 @@ test("counts on the members of a list count its distinct terms", () => {
     () => team(`ex:pair ( ex:ada ex:ada )`),
     /TeamShape\.pair of <.*t>: expected at least 2 distinct list member\(s\), found 1$/,
   );
-  // No list is not an empty list: only the property's own counts apply to it.
+  // An absent list skips member checks. An empty list must meet the member minimum.
   assert.equal(team(`ex:lead ( ex:ada )`).pair, undefined);
   assert.throws(
     () => team(`ex:pair ()`),
@@ -1062,13 +1062,13 @@ test("counts on the members of a list count its distinct terms", () => {
   );
   assert.deepEqual(team(`ex:lead ()`).lead, []);
 
-  // Terms are counted, not the values they become.
+  // Count distinct lexical forms before numeric conversion.
   assert.deepEqual(team(`ex:score ( 1.0 1.00 )`).score, [1, 1]);
   assert.throws(
     () => team(`ex:score ( 1.0 2.0 3.0 4.0 )`),
     /expected 2 to 3 distinct list members, found 4$/,
   );
-  // The count comes first, so a member that would not convert is not reached.
+  // `from` throws the count error first, even if a member also fails conversion.
   assert.throws(() => team(`ex:pair ( "ada" )`), /found 1$/);
   assert.throws(
     () => team(`ex:pair ( "ada" ex:bo )`),
@@ -1140,7 +1140,7 @@ test("sh:class on a shape is checked of every node it describes, and of the one 
     [],
     `Book of <${EX}press>: <${EX}press> is not an instance of <${EX}BookClass>, and its type is <${EX}Press>`,
   ]);
-  // One that nothing is said of is told by its class, before the name it does not have.
+  // Report the class mismatch before checking for a missing name.
   assert.deepEqual(failure(Book, "byNobody"), [
     ["author"],
     `Person of <${EX}nobody>: <${EX}nobody> is not an instance of <${EX}PersonClass> and <${EX}Agent>, and has no type (author of <${EX}byNobody>)`,
@@ -1178,18 +1178,18 @@ test("a union is chosen from by sh:class, and by target class where a shape has 
     "b",
     "loads",
   ]);
-  // The class on the union itself is asked for too.
+  // The union itself also requires class membership.
   assert.throws(
     () => Any.from(store, `${EX}noThing`),
     /^ShapeError: Any of <.*noThing>: <.*noThing> is not an instance of <.*Thing>, and its type is <.*A>$/,
   );
   const is = (node: string) => (Either.from(store, EX + node) as any).is;
   assert.equal(is("x").$shape, "One");
-  // An instance is a closer claim than an IRI, and of two as close the first is taken.
+  // Class matches outrank IRIs. Declaration order breaks ties.
   assert.deepEqual([is("y"), is("z")], [`${EX}e`, `${EX}other`]);
 });
 
-/** The errors of a failed mapping, by the way to each. */
+/** Extract error paths and node IDs for assertions. */
 const failures = (result: ReturnType<typeof WidgetShape.safeFrom>) => {
   assert.ok(!result.success);
   return result.errors.map(({ path, node }) => [
@@ -1213,14 +1213,14 @@ test("every value that does not fit has an error, the nearest to the root first"
     ["status", "w"],
     ["steps.1", "w"],
     ["steps.3", "w"],
-    // It is the maker of the part too, and is told of once, by the first way to it.
+    // Report the shared maker once, using the first path from the root.
     ["maker.fullName", "anon"],
     ["part.status", "p"],
     ["part.part.maker", "q"],
     ["part.part.steps", "q"],
     ["part.origin.country", "_:"],
   ]);
-  // What throws is the first of them.
+  // The throwing methods report the first error in the corresponding result.
   assert.ok(!result.success);
   const { message } = result.errors[0];
   assert.throws(() => WidgetShape.from(store, `${EX}w`), { message });
@@ -1245,7 +1245,7 @@ test("a value that is not what it should be has one error, and is not read furth
 });
 
 test("each root has every error it leads to, through a cycle and what other roots share", () => {
-  // Each of ex:a and ex:b is a part of the other, and ex:c is outside with a part in it.
+  // ex:a and ex:b form a cycle. ex:c references ex:b from outside the cycle.
   const store = data(`
     ex:a a ex:Widget ; ex:status "final" ; ex:part ex:b .
     ex:b a ex:Widget ; ex:label "B" ; ex:status "lost" ; ex:part ex:a ; ex:maker ex:ada .
@@ -1265,7 +1265,7 @@ test("each root has every error it leads to, through a cycle and what other root
       ["c", "part.part.label"],
     ],
   );
-  // The maker was read for a root that failed, and is as good for one that does not.
+  // A valid maker cached while mapping a failed root can still serve another root.
   assert.deepEqual(
     values.map((each: any) => [each.label, each.maker.fullName]),
     [["D", "Ada"]],
@@ -1274,7 +1274,7 @@ test("each root has every error it leads to, through a cycle and what other root
   const one = counted(store);
   for (const node of ["a", "b", "c", "d"]) WidgetShape.safeFrom(one.dataset, EX + node);
   assert.ok(again < one.queries());
-  // By itself a root has the same errors as among others.
+  // Mapping a root individually produces the same errors as batch mapping.
   assert.deepEqual(failures(WidgetShape.safeFrom(store, `${EX}c`)), [
     ["part.status", "b"],
     ["part.part.label", "a"],

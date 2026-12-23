@@ -1,4 +1,4 @@
-// Shapes for cases the small fixture has no room for.
+// Nested objects, list cardinality and node kinds.
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -79,7 +79,7 @@ test("an instance of a class that no shape targets is an IRI or a blank node", (
   const customer = (turtle: string) =>
     OrderShape.from(data(`ex:o ex:lines ( "bolt" ) ; ex:customer ${turtle} .`), `${EX}o`).customer;
   const named = customer("ex:ada . ex:ada a ex:Customer");
-  // Only an IRI is a string, so this is checked before it is used as one.
+  // Narrow the customer to an IRI before using it as a string.
   const iri: string | undefined = typeof named === "string" ? named : undefined;
   assert.equal(iri, `${EX}ada`);
   const blank = customer("[ a ex:Customer ]");

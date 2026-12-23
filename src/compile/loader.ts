@@ -1,12 +1,11 @@
-// The Node.js module hook, so importing a .shapes.ttl file also works at
-// runtime. A content mapper only covers type checking.
+// Load `.shapes.ttl` files as ES modules at runtime.
 
 import { readFileSync } from "node:fs";
 import type { LoadHookSync } from "node:module";
 import { fileURLToPath } from "node:url";
 import { isShapesFile, shapesModuleSource } from "./transform.ts";
 
-// Resolved from here, so the importing project need not resolve it itself.
+// Resolve the runtime relative to the loader so both come from the same installation.
 const runtime = new URL(
   import.meta.url.endsWith(".ts") ? "../runtime.ts" : "../runtime.js",
   import.meta.url,

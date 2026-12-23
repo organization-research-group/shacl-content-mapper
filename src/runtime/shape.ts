@@ -1,5 +1,4 @@
-// The shape objects that an import of a `.shapes.ttl` file exports: the four
-// methods of each, and which nodes `all` and `safeAll` map.
+// Public API of a shape imported from a `.shapes.ttl` file.
 
 import type { DatasetCore, Term } from "@rdfjs/types";
 import type { Model, NamedShape } from "../ir.ts";
@@ -7,24 +6,32 @@ import type { MappingResult, Result } from "./errors.ts";
 import { Mapping } from "./mapping.ts";
 import { CLASSES, follow, namedNode } from "./paths.ts";
 
-/** An IRI, as a string. */
+/** An IRI represented as a string. */
 export type IRI = string;
 
+/** A named shape that maps an RDF node and its nested values to `T`. */
 export interface Shape<T> {
+  /** TypeScript export name, such as `TrackShape`. */
   readonly name: string;
+  /** IRI of the shape in the Turtle file. */
   readonly iri: IRI;
+  /** Explicit and implicit target classes used by `all` and `safeAll`. */
   readonly targetClasses: readonly IRI[];
-  /** Maps a node, which need not be a target. Its class matters only if the shape has `sh:class`. Throws the first `ShapeError` if it, or a node it leads to, does not fit. */
+  /**
+   * Map one node, including its nested objects. The node can be outside the
+   * target classes. Any `sh:class` constraints still apply.
+   * Throws the first `ShapeError` on failure.
+   */
   from(dataset: DatasetCore, node: Term | IRI): T;
-  /** Maps every node whose `rdf:type` is one of the target classes. Throws the `ShapeError` of the first that does not fit. */
+  /** Map each instance of a target class or subclass once. Throws the first `ShapeError`. */
   all(dataset: DatasetCore): T[];
-  /** As `from`, with every failure returned if the node does not fit. */
+  /** Map one node and return either its value or all mapping errors for that root. */
   safeFrom(dataset: DatasetCore, node: Term | IRI): Result<T>;
-  /** As `all`, with the targets that fit beside every failure of the others. */
+  /** Return the successfully mapped targets and all errors for the remaining targets. */
   safeAll(dataset: DatasetCore): MappingResult<T>;
 }
 
-/** Model -> shape objects, keyed by exported name. */
+/** Create the runtime exports for a compiled shapes file, keyed by TypeScript name. */
 export function instantiate(model: Model): Record<string, Shape<unknown>> {
   return Object.fromEntries(
     Object.values(model.shapes).map((shape): [string, Shape<unknown>] => [
@@ -59,7 +66,7 @@ function orThrow<T>(result: Result<T>): T {
   throw result.errors[0];
 }
 
-/** The instances of the shape's target classes, subclasses included, once each. */
+/** Follow the class path backwards to find distinct targets, including subclass instances. */
 function targets(shape: NamedShape, dataset: DatasetCore): Term[] {
   return follow(dataset, CLASSES, shape.targetClasses.map(namedNode), true);
 }

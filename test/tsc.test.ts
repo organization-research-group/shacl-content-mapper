@@ -1,5 +1,4 @@
-// What `tsc` reports for a project that imports a shapes file. It runs the
-// built mapper, so `npm run build` comes first.
+// Type-check temporary consumer projects with the built mapper.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -9,11 +8,11 @@ import { join } from "node:path";
 import test from "node:test";
 import { PREFIXES, repo, tsc } from "./helpers.ts";
 
-/** Type-checks a project made of the given files and returns what `tsc` prints, by line. */
+/** Return compiler output as individual lines for diagnostic assertions. */
 function check(t: test.TestContext, files: Record<string, string>): string[] {
   const project = mkdtempSync(join(tmpdir(), "shacl-content-mapper-"));
   t.after(() => rmSync(project, { recursive: true }));
-  // The mapper is resolved by name, as where it is installed, with the RDF/JS types beside it.
+  // Simulate a package installation with the RDF/JS types available to the consumer.
   const modules = join(project, "node_modules");
   mkdirSync(modules);
   symlinkSync(repo, join(modules, "shacl-content-mapper"));
@@ -43,7 +42,7 @@ function check(t: test.TestContext, files: Record<string, string>): string[] {
 
 test("a shape the file does not describe is an error at the reference, beside the other type errors", (t) => {
   const errors = check(t, {
-    // Lines and columns of this file are checked, so its header is written out.
+    // Include the prefixes here to keep line and column assertions readable.
     "x.shapes.ttl": `@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix ex: <http://example.org/> .
 
@@ -67,7 +66,7 @@ export const titel = (book: BookShape) => book.titel;
 
 test("a count that is not one is reported at its value, in place of the type errors", (t) => {
   const errors = check(t, {
-    // Lines and columns of this file are checked, so its header is written out.
+    // Include the prefixes here to keep line and column assertions readable.
     "x.shapes.ttl": `@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix ex: <http://example.org/> .
 

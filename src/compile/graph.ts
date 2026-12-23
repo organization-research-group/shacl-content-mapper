@@ -1,6 +1,4 @@
-// What the compiler asks of a parsed graph: the values of a predicate, the
-// members of an RDF list, and a SHACL property path as the model holds it.
-// Predicates and classes are given as IRIs.
+// Read declarations, RDF lists and SHACL property paths from the shapes graph.
 
 import { DataFactory, type Store } from "n3";
 import type { Term } from "@rdfjs/types";
@@ -9,31 +7,27 @@ import { RDF, SH } from "../namespaces.ts";
 
 const nn = DataFactory.namedNode;
 
-/** A term as a key. A blank node and an IRI can have the same value, so the kind of term is part of it. */
+/** Distinguish a blank node from an IRI with the same text. */
 export const termKey = (term: Term) => `${term.termType} ${term.value}`;
 
 export const samePath = (a: Path | undefined, b: Path) => JSON.stringify(a) === JSON.stringify(b);
 
 export type Reader = ReturnType<typeof reader>;
 
-/** Queries over one store. */
 export function reader(store: Store) {
-  /** The objects of a subject's predicate. */
   const objects = (subject: Term, predicate: string): Term[] =>
     store.getObjects(subject, nn(predicate), null);
   const object = (subject: Term, predicate: string): Term | undefined =>
     objects(subject, predicate)[0];
-  /** Whether the subject has the predicate, with that object if one is given. */
+  /** Test for a matching triple, optionally restricting the object to an IRI. */
   const has = (subject: Term, predicate: string, object?: string) =>
     store.countQuads(subject, nn(predicate), object ? nn(object) : null, null) > 0;
-  /** The subjects that have the predicate, with that object if one is given. */
   const subjects = (predicate: string, object?: string): Term[] =>
     store.getSubjects(nn(predicate), object ? nn(object) : null, null);
-  /** The predicates that the subject has. */
   const predicates = (subject: Term): string[] =>
     store.getPredicates(subject, null, null).map((predicate) => predicate.value);
 
-  /** The cells of an RDF list, up to its end or to a cell it has been through already. */
+  /** Visit each list cell at most once, even if the list contains a cycle. */
   function cells(head: Term): Term[] {
     const seen = new Map<string, Term>();
     for (
@@ -48,7 +42,7 @@ export function reader(store: Store) {
   /** The members of an RDF list, in order. */
   const list = (head: Term): Term[] => cells(head).flatMap((cell) => objects(cell, RDF + "first"));
 
-  /** The SHACL property path written at a node, if it is one. */
+  /** Parse a SHACL path, returning `undefined` for an unrecognized form. */
   function path(node: Term): Path | undefined {
     if (node.termType === "NamedNode") return { kind: "predicate", iri: node.value };
     if (has(node, RDF + "first")) return combined("sequence", list(node));

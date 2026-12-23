@@ -11,7 +11,7 @@ import { EX, model, objectShape, parse, PREFIXES } from "./helpers.ts";
 const small = buildModel(
   parse(readFileSync(new URL("./fixtures/small.shapes.ttl", import.meta.url), "utf8")),
 );
-/** What `sh:class` makes of a type: the same, for the instances of the classes. */
+/** Wrap a value type with class membership checks. */
 const instance = (value: ValueType, ...classes: string[]): ValueType => ({
   kind: "instance",
   classes: classes.map((cls) => EX + cls),
@@ -47,7 +47,7 @@ test("a count is a non-negative integer, and anything else in its place is refus
     assert.ok(only?.value.kind === "list");
     return [only.cardinality, { min: only.value.min, max: only.value.max }];
   };
-  // Zero is a count, and no maximum is no limit.
+  // Zero is a valid count. An absent maximum leaves the count unbounded.
   assert.deepEqual(property("sh:minCount 0", "sh:maxCount 0"), [
     { kind: "many", min: 0, max: null },
     { min: 0, max: 0 },
@@ -74,7 +74,7 @@ test("a count is a non-negative integer, and anything else in its place is refus
             assert.ok(error instanceof SchemaError, String(error));
             assert.ok(error.message.startsWith(`${count} `), error.message);
             assert.match(error.message, /is not a non-negative integer \(line 8\)$/);
-            // The value itself is what is pointed at.
+            // The diagnostic should highlight the invalid value.
             assert.ok(error.range);
             assert.equal(text.slice(error.range.start, error.range.end), value);
             return true;
@@ -82,7 +82,7 @@ test("a count is a non-negative integer, and anything else in its place is refus
           `${counts} / ${list}`,
         );
       }
-  // A count that nothing reads is not looked at: this property shape is left out.
+  // A deactivated property skips count checks.
   assert.deepEqual(
     objectShape(
       model(
@@ -108,24 +108,24 @@ test("a count has one value, and two are refused whichever is written first", ()
     }
     assert.fail(`${counts} was taken`);
   };
-  // One of the two is a count, so the order they are read in must not decide.
+  // Reject multiple values even if the first is a valid count.
   for (const count of ["sh:minCount", "sh:maxCount"]) {
     const message = `${count} has 2 values, and can have one (line 8)`;
     assert.deepEqual(refusal(`${count} 1, "many"`), [message, `"many"`]);
     assert.deepEqual(refusal(`${count} "many", 1`), [message, "1"]);
-    // Two that are both counts do not agree on the bound either.
+    // Two distinct valid counts are ambiguous too.
     assert.deepEqual(refusal(`${count} 1, 2`), [message, "2"]);
     assert.deepEqual(refusal(`${count} 2, 1`), [message, "1"]);
     assert.deepEqual(refusal(`${count} 1, 01`), [message, "01"]);
-    // A value written again is the same triple, and is where it was first written.
+    // A repeated triple retains its first source location.
     assert.deepEqual(refusal(`${count} 1, 2, 1`), [message, "2"]);
   }
-  // The second value is pointed at where it is in another statement.
+  // Report the second value even when it occurs in a separate statement.
   assert.deepEqual(refusal(`sh:maxCount 1 .\nex:P sh:maxCount 2, 3`), [
     "sh:maxCount has 3 values, and can have one (line 9)",
     "2",
   ]);
-  // One value written twice is one triple, and a minimum beside a maximum is one of each.
+  // Duplicate triples count once. Minimum and maximum are independent.
   const { shapes } = buildModel(parse(source("sh:minCount 1, 1 ; sh:maxCount 1 ; sh:maxCount 1")));
   const [twice] = objectShape(shapes, "S").properties;
   assert.deepEqual(twice?.cardinality, { kind: "one" });
@@ -144,13 +144,13 @@ test("a count that is not written as one term is named by what it is, at the nea
   };
   const inline = (value: string) =>
     refusal(`ex:S a sh:NodeShape ;\n  sh:property [ sh:path ex:p ; sh:maxCount ${value} ] .`);
-  // A blank node written in brackets is where its bracket is.
+  // Anonymous blank nodes map to the opening bracket.
   assert.deepEqual(inline("[ ex:n 1 ]"), [
     "sh:maxCount is a blank node, not a non-negative integer (line 7)",
     "[",
   ]);
-  // Nothing else here is located itself, so the property shape is pointed at. The
-  // labels that the parser gives blank nodes are not part of the file.
+  // Fall back to the property shape when a value has no token.
+  // Keep parser-generated blank node IDs out of diagnostics.
   const shape = "[";
   assert.deepEqual(inline("( 1 )"), [
     "sh:maxCount is a list, not a non-negative integer (line 7)",
@@ -172,7 +172,7 @@ test("a count that is not written as one term is named by what it is, at the nea
     refusal(`ex:S a sh:NodeShape ; sh:property ex:P .\nex:P sh:path ex:p ;\n  sh:minCount ( 1 ) .`),
     ["sh:minCount is a list, not a non-negative integer (line 7)", "ex:P"],
   );
-  // A property shape that is a labelled blank node has no place of its own.
+  // Labeled blank nodes have no source range.
   assert.deepEqual(
     refusal(`ex:S a sh:NodeShape ; sh:property _:p .\n_:p sh:path ex:p ; sh:minCount ( 1 ) .`),
     ["sh:minCount is a list, not a non-negative integer", undefined],
@@ -267,7 +267,7 @@ test("properties with the same local name are named by the predicate as written"
   };
   const dc = ["dc:title", "http://purl.org/dc/terms/title"];
   const schema = ["schema:title", "http://schema.org/title"];
-  // Whichever is written first, and wherever the shared name comes from.
+  // Vary the declaration order and the source of the conflicting name.
   assert.deepEqual(names(`[ sh:path dc:title ] , [ sh:path schema:title ]`), [dc, schema]);
   assert.deepEqual(names(`[ sh:path schema:title ] , [ sh:path dc:title ]`), [schema, dc]);
   assert.deepEqual(
@@ -279,7 +279,7 @@ test("properties with the same local name are named by the predicate as written"
     names(`[ sh:path dc:title ] , [ sh:path schema:title ] , [ sh:path ex:dcTitle ]`),
     [dc, schema, ["dcTitle", "http://example.org/dcTitle"]],
   );
-  // The same path twice is left to a number, and only another path makes the name give way.
+  // Repeated paths get numbered. Distinct paths trigger the fallback names.
   const literal = `[ sh:path dc:title ; sh:nodeKind sh:Literal ]`;
   const twice = `${literal} , ${literal}`;
   assert.deepEqual(names(twice), [
@@ -291,7 +291,7 @@ test("properties with the same local name are named by the predicate as written"
     ["dc:title2", dc[1]],
     schema,
   ]);
-  // The number is not one that another property is called, wherever that one is written.
+  // Reserve all field names before numbering duplicates.
   const title2 = ["title2", "http://purl.org/dc/terms/title2"];
   assert.deepEqual(names(`${twice} , [ sh:path dc:title2 ]`), [
     ["title", dc[1]],
@@ -322,10 +322,10 @@ test("a property shape that only counts bounds the others on its path", () => {
   const one = title({ kind: "one" });
   const several = title({ kind: "many", min: 1, max: 3 });
 
-  // Whichever is written first.
+  // Check both declaration orders.
   assert.deepEqual(counts(`ex:Title , [ sh:path ex:title ; sh:minCount 1 ]`), [several]);
   assert.deepEqual(counts(`[ sh:path ex:title ; sh:minCount 1 ] , ex:Title`), [several]);
-  // The narrower of two counts holds, and there may be any number of them.
+  // Intersect all bounds on the same path.
   assert.deepEqual(counts(`ex:Title , [ sh:path ex:title ; sh:maxCount 5 ; sh:minCount 1 ]`), [
     several,
   ]);
@@ -335,23 +335,23 @@ test("a property shape that only counts bounds the others on its path", () => {
     ),
     [one],
   );
-  // How a violation is reported says nothing of the values.
+  // Reporting metadata does not create a separate field.
   assert.deepEqual(
     counts(`ex:Title , [ a sh:PropertyShape ; sh:path ex:title ; sh:minCount 1 ;
       sh:severity sh:Warning ; sh:message "A title is missing" ]`),
     [several],
   );
-  // With nothing else on the path they are one property of any values.
+  // Count-only declarations on a path generate a single field of RDF terms.
   assert.deepEqual(
     counts(`[ sh:path ex:title ; sh:minCount 1 ] , [ sh:path ex:title ; sh:maxCount 1 ]`),
     [title({ kind: "one" }, "term")],
   );
-  // SHACL counts the same values for each, so the counts of one that is a property hold too.
+  // Counts from a typed property also apply to other fields on the path.
   assert.deepEqual(
     counts(`ex:Title , [ sh:path ex:title ; sh:nodeKind sh:Literal ; sh:minCount 1 ]`),
     [several, ["title2", { kind: "many", min: 1, max: 3 }, "nodeKind"]],
   );
-  // Another path, or a name, is another property.
+  // A different path or explicit name creates a separate field.
   assert.deepEqual(
     counts(`ex:Title , [ sh:path ex:other ; sh:minCount 1 ]`).map(([name]) => name),
     ["title", "other"],
@@ -378,11 +378,11 @@ test("a count needs no name, on a path where another property shape has one", ()
     );
     assert.deepEqual(skipped, []);
   }
-  // One that says more is left out, but what it counts still holds.
+  // The unnamed field is skipped, but its minimum still applies to the named field.
   const more = shape(`${named} , [ ${path} ; sh:minCount 1 ; sh:minLength 2 ]`);
   assert.deepEqual(more.properties[0]?.cardinality, { kind: "one" });
   assert.equal(more.skipped.length, 1);
-  // With no name on the path there is no property for the count.
+  // Without a name, the complex path produces no field.
   const none = shape(`${count} , [ ${path} ; sh:datatype xsd:string ]`);
   assert.deepEqual(none.properties, []);
   assert.equal(none.skipped.length, 2);
@@ -405,7 +405,7 @@ test("counts beside the property shape that types the members of a list are coun
   assert.deepEqual(list(`${typed} , ${count}`), both);
   assert.deepEqual(list(`${count} , ${typed}`), both);
   assert.deepEqual(list(count), { member: "term", min: 1, max: null, untyped: [] });
-  // Of two that describe the members one is read, and the other is recorded.
+  // Use one shape for the member type and report the other as omitted.
   assert.deepEqual(list(`${typed} , ${count} , [ ${path} ; sh:nodeKind sh:Literal ]`), {
     ...both,
     untyped: ["sh:property"],
@@ -463,9 +463,9 @@ test("constraints left out are recorded wherever they are written", () => {
     properties.map((each) => [each.value.kind, each.untyped]),
     [
       ["shape", ["sh:node"]],
-      // The one that is not described is used, so that tsc reports it.
+      // Prefer the unresolved reference so TypeScript reports it.
       ["undescribed", ["sh:node"]],
-      // sh:pattern is on a property of ex:T, whose own doc comment names it.
+      // The field on `ex:T` documents its own `sh:pattern`.
       ["union", ["sh:minLength"]],
       ["list", ["sh:pattern"]],
     ],
@@ -522,10 +522,10 @@ test("nested properties make an inline shape when nothing else decides the type"
   assert.deepEqual(
     rest.map((each) => [each.value.kind, each.untyped]),
     [
-      // Each of these says more about the value, so the nested properties are left out.
+      // These constraints take precedence over nested properties.
       ["shape", ["sh:property"]],
       ["literal", ["sh:property"]],
-      // The list-member property is used. The other is not.
+      // Only the member path contributes to the list type.
       ["list", ["sh:property"]],
       ["term", []],
     ],
@@ -549,7 +549,7 @@ test("what is not read at each level is recorded: a node kind SHACL does not hav
       ["union", ["sh:minCount"]],
     ],
   );
-  // The counts on the members of a list are the list's own.
+  // Nested counts apply to distinct members of each list.
   const list = objectShape(shapes, "S").properties[2]?.value;
   assert.ok(list?.kind === "list");
   assert.deepEqual([list.min, list.max], [1, 3]);
@@ -621,7 +621,7 @@ test("sh:class is the one shape that targets the class, and otherwise a node of 
       ["one", instance({ kind: "shape", name: "S" as ShapeName }, "One"), []],
       ["none", instance({ kind: "nodeKind", of: ["NamedNode", "BlankNode"] }, "None"), []],
       ["two", instance({ kind: "nodeKind", of: ["NamedNode", "BlankNode"] }, "Two"), []],
-      // sh:nodeKind narrows what the class leaves open.
+      // `sh:nodeKind` narrows the class fallback.
       ["named", instance({ kind: "nodeKind", of: ["NamedNode"] }, "None"), []],
       ["blank", instance({ kind: "nodeKind", of: ["BlankNode"] }, "Two"), []],
       ["neither", instance({ kind: "nodeKind", of: [] }, "None"), []],
@@ -665,7 +665,7 @@ test("a class is an IRI, so a literal that spells one names no class", () => {
     objectShape(shapes, "Team").properties.map((each) => [each.value.kind, each.untyped]),
     [
       ["instance", []],
-      // No node is an instance of a literal, so it is not checked, and the doc comment says so.
+      // Report a literal class name as an omitted constraint.
       ["nodeKind", ["sh:class"]],
     ],
   );
@@ -732,7 +732,7 @@ test("a reference to a named shape that the file does not describe is not a shap
       sh:property [ sh:path ex:c ; sh:node dash:ListShape ] ;
       sh:property [ sh:path ex:d ; sh:node ex:Labelled ] .
     ex:Labelled <http://www.w3.org/2000/01/rdf-schema#label> "Only a label" .`;
-  // Offsets into the source are checked, so it is parsed as written.
+  // Parse the full source to preserve offsets.
   const { shapes } = buildModel(parse(source));
   const [a, b, c, d] = objectShape(shapes, "S").properties.map((each) => each.value);
   const written = (value: ValueType | undefined) =>
@@ -801,7 +801,7 @@ test("an RDF list in the shapes is read to its end, and one that loops is read o
     _:a rdf:first "a" ; rdf:rest _:b . _:b rdf:first "b" ; rdf:rest _:a .`);
   assert.deepEqual(values(looped), [["a", "b"]]);
 
-  // A blank node and an IRI may be called the same, and are still two cells.
+  // A blank node and an IRI with the same text identify distinct cells.
   const { blankNode, namedNode, literal, quad } = DataFactory;
   const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
   const [first, rest, nil] = [RDF + "first", RDF + "rest", RDF + "nil"].map(namedNode);
@@ -833,7 +833,7 @@ test("a property shape that two shapes share leads back to a named shape in whic
   const friend = "ex:Friend sh:path ex:friend ; sh:node ex:B .";
   const a = "ex:A a sh:NodeShape ; sh:property ex:Friend .";
   const b = "ex:B a sh:NodeShape ; sh:property ex:Friend .";
-  // A named constraint that contains itself, reached from two shapes, is still found out.
+  // Detect the same recursive constraint independently in both shapes.
   const loop = `ex:Loop sh:or ( ex:Loop ex:B [ sh:nodeKind sh:Literal ] ) .
     ex:C a sh:NodeShape ; sh:property [ sh:path ex:c ; sh:node ex:D ; sh:or ( ex:Loop ) ] .
     ex:D a sh:NodeShape ; sh:property [ sh:path ex:d ; sh:or ( ex:Loop ) ] .`;
@@ -899,7 +899,7 @@ test("a constraint that contains itself ends in a term, and one used twice is wo
         },
         [recursive],
       ],
-      // Not a loop: the same constraint under two properties.
+      // Sibling properties can share a constraint without creating a cycle.
       first: [{ kind: "union", members: [string, s] }, ["sh:pattern"]],
       second: [{ kind: "union", members: [string, s] }, ["sh:pattern"]],
       self: [s, []],
@@ -934,7 +934,7 @@ test("a shape that is an sh:or or sh:xone of shapes is a union with a name, decl
           { kind: "only", of: ["NamedNode"], value: book },
         ],
       });
-      // It is referred to by its name, also in another union.
+      // Nested unions also refer to this union by name.
       const [holds, keeps] = objectShape(shapes, "Shelf").properties;
       assert.deepEqual(holds?.value, { kind: "shape", name: "Item" });
       assert.deepEqual(keeps?.value, {
@@ -970,7 +970,7 @@ test("a shape with properties is an object, and says which of its own constraint
     ex:A a sh:NodeShape . ex:B a sh:NodeShape ; sh:property [ sh:path ex:b ] .`);
   const s = objectShape(shapes, "S");
   assert.deepEqual(s.untyped, ["sh:closed", "sh:or"]);
-  // A blank-node shape has no doc comment of its own, so the property that has it says so.
+  // The enclosing property documents omissions from its anonymous shape.
   assert.deepEqual(s.properties[0]?.untyped, ["sh:closed"]);
   assert.deepEqual(objectShape(shapes, "A").untyped, []);
 });

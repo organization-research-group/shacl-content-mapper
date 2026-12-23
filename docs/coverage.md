@@ -1,171 +1,292 @@
 # Coverage
 
-A tick means the mapper supports the stated behavior today. For a mapped
-property that includes both its generated type and runtime conversion,
-which happens when the object is constructed.
+The mapper checks every mapped property before returning an object.
+A book fails to map if its publisher is missing a required name, even if
+the application only reads the title.
 
-An empty box marks a mapping or tooling gap. Checks that only establish
-conformance are listed [separately](#external-validation).
-Section numbers refer to the [SHACL specification](https://www.w3.org/TR/shacl/).
+A checked box means the mapper supports the behavior described. An empty
+box marks a limitation. [External validation](#external-validation) lists
+checks that belong to a SHACL validator. Section numbers refer to the
+[SHACL specification](https://www.w3.org/TR/shacl/).
 
 ## SHACL Core
 
 ### Shapes and targets (§2)
 
-- [x] Node shapes declared with `rdf:type sh:NodeShape`
-- [x] Node shapes that are only referenced (`sh:node`, members of `sh:or`)
-- [x] A reference to a named shape that is the subject of no triple, as a type error at the reference
-- [ ] Node shapes with neither a type nor a reference
-- [x] `sh:targetClass`, several per shape. Both `all()` and `safeAll()` include instances of subclasses via `rdfs:subClassOf` in the data. Each target appears once
-- [x] Implicit class targets (a shape that is also an `rdfs:Class`)
-- [ ] `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`. `all()` and `safeAll()` do not find these targets, and the shape's doc comment lists them as omitted
-- [x] `sh:deactivated` on property shapes, including nested ones that would make a value a list
+- [x] Node shapes declared with `a sh:NodeShape` or referenced by another shape
+- [x] One or more `sh:targetClass` values per shape
+- [x] Implicit class targets for node shapes that are also `rdfs:Class` instances
+- [x] `sh:class` on node shapes
+- [x] `sh:deactivated` on property shapes, including nested properties
+- [ ] Discovering node shapes with neither a declaration nor a reference
+- [ ] `sh:targetNode`, `sh:targetSubjectsOf` and `sh:targetObjectsOf`
 - [ ] `sh:deactivated` on node shapes
-- [x] `sh:class` directly on a node shape. Every node mapped with the shape is checked, including the one given to `from()`
-- [ ] Other constraints directly on a node shape (`sh:datatype`, `sh:in`, `sh:nodeKind`, …). The shape's doc comment lists them as omitted. For `sh:or` and `sh:xone` see [below](#logical-46)
+- [ ] `sh:datatype`, `sh:in` and `sh:nodeKind` directly on object shapes
+- [ ] Loading shapes from other files with `owl:imports`
+
+`sh:targetClass` selects the roots for `all()` and `safeAll()`. Both methods
+include subclass instances and return each successful target once. A shape
+without target classes has no batch results.
+
+`sh:class` requires class membership, including for nodes passed directly to
+`from()` or `safeFrom()`. The mapper looks for `rdf:type` and `rdfs:subClassOf`
+in the dataset. If the class hierarchy lives in a separate file, load its
+triples into the same dataset.
 
 ### Property shapes and paths (§2.3)
 
-- [x] `sh:property` with named (shared) and inline property shapes
-- [x] The counts of every property shape on a path hold for each property on that path, and for the members of a list. A property shape with only a path and counts is no property itself
-- [ ] Other property shapes that share a path, as one property. Each is a property of its own, with a number
-- [x] `sh:property` inside a property shape. The values are objects with those properties, where no other constraint decides the type
-- [x] Predicate paths
-- [x] Inverse paths
-- [x] Sequence paths
-- [x] Alternative paths
-- [x] `sh:zeroOrMorePath`, `sh:oneOrMorePath`, `sh:zeroOrOnePath`
-- [x] RDF lists as ordered arrays
-- [x] `sh:minCount`, `sh:maxCount` on the members of a list count its distinct members, so one that is repeated counts once. A positive minimum types the list as `readonly [T, ...T[]]`
+- [x] Named and inline property shapes
+- [x] Predicate, inverse, sequence and alternative paths
+- [x] `sh:zeroOrMorePath`, `sh:oneOrMorePath` and `sh:zeroOrOnePath`
+- [x] Nested properties as inline objects when no other constraint determines the type
+- [x] Combined counts for property shapes on the same path
+- [ ] Combining other constraints from several property shapes into one field
 
-A list is recognised by a nested property shape whose path is
-`( [ sh:zeroOrMorePath rdf:rest ] rdf:first )`, which types the members. It
-is read cell by cell, so order and duplicates are kept. A list that is not
-well formed fails the root. SHACL accepts one, unless a shape for lists is
-stated as well, since a path only yields the values it reaches.
+A path returns each reachable node once. A complex path needs `sh:name` to
+generate a field. An unnamed property shape can still supply counts for a
+named field on the same path.
 
-A path yields each reachable node once. A path that is not a single
-predicate has no obvious name, so its property shape needs `sh:name`;
-without one it is left out, and the interface gets a `// Skipped:` comment.
+For example, this sequence path gives a record an `artistName: string`
+field by following two predicates in the [music data](../example/data.ttl).
+
+```turtle
+sh:property [
+    sh:path ( foaf:maker foaf:name ) ;
+    sh:name "artist name" ;
+    sh:datatype xsd:string ;
+    sh:minCount 1 ; sh:maxCount 1
+]
+```
+
+To infer a field's type, the compiler first looks for a [list member
+path](#rdf-lists). Otherwise it uses the first available constraint in
+the sequence `sh:node`, `sh:or`, `sh:xone`, `sh:in`, `sh:datatype`, `sh:class`.
+If none applies, nested properties define an inline object. Class and
+node kind checks still apply when another constraint determines the type.
+An unconstrained value keeps its RDF/JS `Term` type.
 
 ### Names and documentation
 
-- [x] `sh:name` as the property name, else the path's local name
-- [x] Distinct predicates with the same local name fall back to the predicate as written, such as `dc:title`
-- [x] Repeated properties are numbered with every name known, so a number is never another field's name
-- [x] `rdfs:label` of a node shape in its doc comment
-- [x] `sh:description` in the property's doc comment, before its path
-- [ ] Language-tagged `sh:name` (the first literal is used)
-- [ ] `sh:order`, `sh:group`, `sh:defaultValue`
+- [x] Camel-case field names from `sh:name` or the predicate's local name
+- [x] `rdfs:label` in shape documentation and `sh:description` in property documentation
+- [x] Comments listing skipped properties, unsupported targets and unused constraints
+- [ ] Choosing a language for `sh:name` when several labels exist. The mapper uses the first
+- [ ] `sh:order`, `sh:group` and `sh:defaultValue`
 
-### Value type (§4.1)
+If two paths request the same name, the compiler tries their local names,
+then their spelling in Turtle. For example, `dc:title` and `schema:title`
+become `book["dc:title"]` and `book["schema:title"]`. Changing a prefix can
+therefore change a field name. The compiler reserves all names before
+numbering duplicates, so `title`, `title`, `title2` become `title`, `title3`, `title2`.
 
-- [x] `xsd:string` and `xsd:anyURI` as strings, without checking URI syntax
-- [x] `xsd:boolean` and common numeric types with lexical checks
-- [x] `xsd:dateTime` and `xsd:dateTimeStamp` as `Date`. A dateTime without a timezone is read as UTC. A dateTimeStamp must include a timezone
-- [x] `sh:datatype rdf:langString`
-- [x] Any other `sh:datatype`, as an RDF/JS `Literal`. The lexical form is not checked
-- [ ] `xsd:date`, `xsd:time`, `xsd:gYear`, durations as something better than a `Literal`
-- [ ] Integers beyond `Number.MAX_SAFE_INTEGER`
-- [x] `sh:class` maps to the shape when exactly one shape targets the class
-- [x] `sh:class` with zero or multiple target shapes maps to `IRI | BlankNode`, or to the one that `sh:nodeKind` allows
-- [x] Every value of `sh:class` is checked against `rdf:type` and `rdfs:subClassOf` in the dataset, whatever decides the type. The dataset has to hold those triples
-- [x] `sh:nodeKind`, all six kinds. An IRI becomes a string and a blank node or literal stays an RDF/JS term. The kind narrows the `sh:class` fallback above. With a shape, datatype, list, enumeration or union it adds a kind check to the selected representation
+### Value types (§4.1)
+
+The mapper checks the datatype IRI before converting a literal.
+
+| Datatype                                 | TypeScript type  | Conversion                                    |
+| ---------------------------------------- | ---------------- | --------------------------------------------- |
+| `xsd:string`, `xsd:anyURI`               | `string`         | Preserve the text without checking URI syntax |
+| `xsd:boolean`                            | `boolean`        | Accept `true`, `false`, `1` and `0`           |
+| Integer types listed below               | `number`         | Check integer syntax                          |
+| `xsd:decimal`, `xsd:double`, `xsd:float` | `number`         | Check numeric syntax                          |
+| `xsd:dateTime`                           | `Date`           | Assume UTC when the timezone is absent        |
+| `xsd:dateTimeStamp`                      | `Date`           | Require a timezone                            |
+| `rdf:langString`                         | `LangString`     | Keep the text and language tag                |
+| Other datatypes, including `xsd:date`    | RDF/JS `Literal` | Preserve the original term                    |
+
+The mapper converts `xsd:integer`, `xsd:int`, `xsd:long`, `xsd:short`,
+`xsd:nonNegativeInteger` and `xsd:positiveInteger` to JavaScript numbers.
+Large integers can lose precision. Float and double also accept infinities
+and `NaN`. For datatypes returned as RDF/JS literals, the mapper skips
+lexical checks.
+
+The mapper supports all six `sh:nodeKind` restrictions on property values.
+With `sh:nodeKind` alone, an IRI becomes a string. Blank nodes and literals
+remain RDF/JS terms. When another constraint supplies the representation,
+the mapper checks the node kind before conversion.
+
+When `sh:class` determines the type, the compiler uses the shape targeting
+that class if there is exactly one. Otherwise the type is `IRI | BlankNode`,
+which `sh:nodeKind` can narrow.
 
 ### Cardinality (§4.2)
 
-- [x] `sh:minCount` and `sh:maxCount` count distinct value nodes on mapped paths. Counts on nested list members are tracked above.
-- [x] On mapped properties and list members, each count must be a literal with an integer lexical form and a value from zero through `Number.MAX_SAFE_INTEGER`. The mapper checks the text regardless of datatype. It accepts `"2"^^xsd:string` and rejects `2.0` and `2e0`
-- [x] Each count accepts one distinct RDF term. Repeating the same triple has no effect. Both `sh:maxCount 1, 2` and `sh:maxCount 1, "many"` fail during compilation in either order
+The mapper counts distinct RDF terms before conversion. For example,
+`"1"^^xsd:integer` and `"01"^^xsd:integer` count as two values even though
+both convert to the number `1`.
 
-### Logical (§4.6)
+| Bounds                         | Generated type   |
+| ------------------------------ | ---------------- |
+| Minimum and maximum both 1     | `T`              |
+| Maximum 1, minimum 0 or absent | `T \| undefined` |
+| All other bounds               | `readonly T[]`   |
 
-- [x] `sh:or` of shapes, datatypes, or both
-- [x] `sh:xone` maps to a union with the same member selection as `sh:or`
-- [x] Union selection tries an exact datatype, enumerated value or direct class first. A shape's classes are all of its `sh:class`, or without any, one of its `sh:targetClass`. Then come inherited classes, lists, node kinds, targetless shapes and finally `Term`. Declaration order breaks ties. A failure in the selected member fails the root
-- [x] A member of `sh:or` that is a list
-- [x] A named shape that is only an `sh:or` or `sh:xone` of node shapes is a union with a name and the four methods. It may lead back to itself through a property. One that contains itself directly is a `shacl2` error
-- [ ] A name for a union with a literal, enumeration or list among its members. It is written out where it is used
-- [ ] `sh:or` or `sh:xone` beside `sh:property` on a node shape. The shape's doc comment lists it as omitted
+Across property shapes on the same path, the highest minimum and lowest
+maximum apply to every field. If `:Title` uses `dc:title`, the following declaration
+makes it required without adding another field.
+
+```turtle
+sh:property :Title, [ sh:path dc:title ; sh:minCount 1 ]
+```
+
+Each property shape may specify one distinct value per count. Repeating
+the same triple is harmless. `sh:maxCount 1, 2` is a compilation error.
+The mapper accepts literals whose text represents an integer from zero
+through `Number.MAX_SAFE_INTEGER`, regardless of datatype. It accepts
+`"2"^^xsd:string` and rejects `2.0` and `2e0`.
+
+### RDF lists
+
+The nested path below tells the mapper to read the list in order. The outer
+`sh:maxCount 1` makes the list optional, so the generated field is
+`authorList: readonly PersonShape[] | undefined`.
+
+```turtle
+sh:property [
+    sh:path bibo:authorList ;
+    sh:maxCount 1 ;
+    sh:property [
+        sh:path ( [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ;
+        sh:node :PersonShape
+    ]
+]
+```
+
+The outer counts apply to list heads. Counts on the nested path apply to
+distinct members of each list.
+
+- [x] Ordered arrays that preserve duplicates
+- [x] Combined counts across shapes on the member path
+- [x] A nonempty tuple type, `readonly [T, ...T[]]`, for a positive member minimum
+- [x] Rejection of cycles and cells without exactly one `rdf:first` and one `rdf:rest`
+
+For example, `( :ada :ada )` produces two array entries and satisfies
+`sh:maxCount 1` on the member path. An absent optional list skips member
+checks. An empty list has zero members and fails a positive minimum.
+
+### Logical constraints (§4.6)
+
+- [x] `sh:or` and `sh:xone` as unions of shapes, datatypes, enumerations or lists
+- [x] Named unions of object shapes with the four mapping methods
+- [ ] Exporting a union that contains a literal, enumeration or list. These unions appear inline
+- [ ] Applying a union alongside `sh:property` on a node shape. The properties define the object
 - [ ] `sh:and`
 
-### Shape-based (§4.7)
+Both union operators select a member before mapping its properties.
+The mapper ranks matches from highest to lowest priority.
 
-- [x] `sh:node` to a named shape, including recursion
-- [x] `sh:node` to a blank-node shape, as an inline object type
-- [x] A blank-node shape or constraint that contains itself ends in `Term` there, which the doc comment says
+1. Exact datatype, `sh:in` entry or direct class membership
+2. Class membership through `rdfs:subClassOf`
+3. RDF list
+4. Node kind
+5. Object shape without class restrictions or target classes
+6. Any RDF term
 
-### Other (§4.8)
+For an object shape, selection requires every `sh:class` if present.
+Otherwise, any of its target classes can match. Declaration order breaks
+ties, regardless of subclass distance. If the selected member fails to
+map, the root fails too.
 
-- [x] `sh:in` with literals and IRIs maps to an enumeration
-- [x] A numeric member of `sh:in` is a literal type when finite, and `number` for `INF`, `NaN` and overflow
-- [x] A boolean member of `sh:in` is `true` or `false`, and `boolean` when its lexical form is not valid. No value matches such a member
+For example, [the readings fixture](../test/acceptance/readings.shapes.ttl)
+defines a union of books and chapters.
 
-The doc comments of shapes and properties list constraints omitted from
-the type, including extra values of a deciding constraint.
+```turtle
+:ReadingShape a sh:NodeShape ;
+    sh:targetClass ex:Reading ;
+    sh:or ( :BookShape :ChapterShape ) .
+```
+
+`ReadingShape.safeAll(store)` selects instances of `ex:Reading`. The target
+classes on the two member shapes determine whether each result is a
+`BookShape` or a `ChapterShape`. Use `$shape` to narrow the union.
+
+```ts
+const { values } = ReadingShape.safeAll(store);
+for (const reading of values) {
+  if (reading.$shape === "BookShape") console.log(reading.title);
+  else console.log(reading.in.title, reading.number);
+}
+```
+
+### Shape references (§4.7)
+
+- [x] `sh:node` references to named shapes, including recursive properties
+- [x] Blank-node shapes as inline object types
+- [x] A TypeScript error at a named reference if the file contains no triples about that shape
+
+A recursive inline constraint falls back to `Term` at the cycle. The
+generated comment records the omission. A named union may refer to itself
+through an object property. A cycle of union references without an
+intervening object produces a `shacl2` diagnostic.
+
+### Enumerations (§4.8)
+
+- [x] `sh:in` with IRIs and literals
+- [x] Literal types for IRIs, strings, finite numbers and valid booleans
+
+Membership uses RDF term identity, including language and direction, before
+conversion. `INF`, `NaN` and numeric overflow widen the type to `number`.
+An invalid boolean widens the type to `boolean` and fails at runtime.
 
 ## External validation
 
-Use a separate validator for these checks. The mapper may use a constraint
-to choose a representation without testing full conformance.
+Use a SHACL validator to check conformance. Mapping and validation can
+give different answers even when they use the same shapes file.
 
-- **Class and datatype (§4.1).** Class membership inferred by anything but
-  `rdfs:subClassOf`, and bounds on derived integers. The mapper represents
-  supported integer types as numbers.
-- **Value ranges and strings (§§4.3–4.4).** Inclusive and exclusive
-  bounds, length limits, patterns, flags, language filters and unique
-  language tags.
-- **Property pairs (§4.5).** `sh:equals`, `sh:disjoint`, `sh:lessThan`
-  and `sh:lessThanOrEquals`.
-- **Logical and shape checks (§§4.6–4.7).** Whether at least one
-  (`sh:or`) or exactly one (`sh:xone`) member conforms, `sh:not` and
-  qualified value counts.
-- **Other constraints (§4.8).** `sh:closed`, `sh:ignoredProperties` and
-  `sh:hasValue`. The mapper currently derives no type from `sh:hasValue`.
-- **Reporting (§2).** `sh:severity` and `sh:message`.
+| Data                                                            | Mapping                     | SHACL validation                                      |
+| --------------------------------------------------------------- | --------------------------- | ----------------------------------------------------- |
+| A string violates `sh:pattern`                                  | Returns the string          | Rejects the value                                     |
+| An extra predicate violates `sh:closed`                         | Ignores the extra predicate | Rejects the node                                      |
+| An RDF list cell has two `rdf:rest` values                      | Rejects the list            | The member path alone can still pass                  |
+| A node has no type and the union members rely on target classes | Cannot select a member      | Can pass if the node satisfies a member's constraints |
 
-### Where the two differ
+The mapper leaves the following checks to a validator.
 
-On the graph of the ORG website, the mapper and [Jena](https://jena.apache.org/)
-agreed on all 2,534 pairs of a shape and a target. They differ on these changes to it:
+- **Datatypes and classes (§4.1)** — bounds on derived integers and inference beyond `rdfs:subClassOf`
+- **Ranges and strings (§§4.3–4.4)** — value bounds, lengths, patterns, flags, language filters and unique language tags
+- **Property pairs (§4.5)** — `sh:equals`, `sh:disjoint`, `sh:lessThan` and `sh:lessThanOrEquals`
+- **Logical and shape constraints (§§4.6–4.7)** — how many union members conform, `sh:not` and qualified counts
+- **Other constraints (§4.8)** — `sh:closed`, `sh:ignoredProperties` and `sh:hasValue`
+- **Reporting (§2)** — `sh:severity` and `sh:message`
 
-| Change                                           | Jena    | Mapper                        |
-| ------------------------------------------------ | ------- | ----------------------------- |
-| A list that forks, or is not a list              | Passes  | Rejects, as not well formed   |
-| A value of a union, with no triples of its own   | Passes  | Rejects, as outside the union |
-| A predicate that a closed shape does not declare | Rejects | Maps                          |
-| Two properties that `sh:equals` says are equal   | Rejects | Maps                          |
-
-## Beyond SHACL Core
-
-- SHACL-SPARQL (`sh:sparql`, custom constraint components) is out of scope.
-- [ ] Shapes split over several files (`owl:imports`). Until then, a reference to a shape in another file is a type error
+SHACL-SPARQL and custom constraint components are outside the mapper's scope.
 
 ## Mapper and tooling
 
-- [x] `initialize`, `openProject`, `transform`, `closeProject`
-- [x] UTF-16 positions when offered, otherwise UTF-8 if offered. An empty or unsupported set of encodings gives JSON-RPC error `-32602`
-- [x] The server distinguishes unknown methods (`-32601`), invalid parameters it reads (`-32602`) and unexpected transform failures (`-32603`). It accepts subsequent requests after these errors
-- [ ] Recovery from invalid JSON or missing `Content-Length`. Either can terminate the server
-- [x] Turtle syntax errors as diagnostics at the offending token
-- [x] Invalid counts produce a `shacl2` diagnostic during type checking and a `SchemaError` on import. A value with no token of its own, such as a list, is reported at its property shape when available
-- [x] Source ranges cover multiline literals, individual list members and the first occurrence of a repeated triple
-- [ ] A labelled blank node has no position. A property shape written as one sorts after the others, and an error in it that has no other place is reported at the start of the file
-- [x] Type errors in the generated module reported at the Turtle position, tested against `tsc`
-- [x] Span mappings for shape and property names
-- [x] Go-to-definition and hover, tested against `tsc --lsp`
-- [x] Node loader (`--import shacl-content-mapper/register`)
-- [ ] Rename (excluded on purpose)
-- [ ] Navigation into properties of inline shapes (mapped, untested)
-- [ ] Mapper options from `tsconfig.json`
-- [ ] `dynamicConfig` and `watchedFiles`
-- [ ] A bundler plugin
-- [ ] An editor extension that hands `.ttl` files to the TypeScript language server
-- [ ] Arbitrarily deep shape nesting. Model construction is recursive and can exhaust the JavaScript stack
+- [x] `initialize`, `openProject`, `transform` and `closeProject`
+- [x] UTF-16 source positions when offered, otherwise UTF-8
+- [x] Diagnostics and navigation from generated identifiers back to Turtle
+- [x] Hover and go-to-definition tested against `tsc --lsp`
+- [x] Node loader via `--import shacl-content-mapper/register`
+- [ ] Source positions for labeled blank nodes
+- [ ] Navigation into inline properties has source mappings but lacks editor tests
+- [ ] Mapper options, `dynamicConfig` and `watchedFiles`
+- [ ] Bundler and editor plugins
+
+Rename is disabled because changing a generated identifier could corrupt
+the Turtle source. See [architecture](architecture.md) for diagnostics,
+protocol errors and source positions.
 
 ## Runtime
 
-- [x] Eager snapshots with shared objects, each node read once per call. The mapping queue handles deep chains of data nodes
-- [x] `from()` and `all()` throw on the first failure. `safeFrom()` returns a nonempty error tuple on failure with every failure it comes to, and `safeAll()` returns those of every failed root alongside successful values. The number of errors has no limit
-- [x] JSON stops at cycles and shortens named nodes when their shape repeats. See the [serialization rules](../README.md#shapes)
-- [ ] Serialization of arbitrarily deep blank-node chains. `toJSON` recurses and dense graphs of blank nodes can produce large output
+- [x] Fully populated objects with shared references and cycles
+- [x] `from()` and `all()` throw the first `ShapeError`
+- [x] `safeFrom()` returns a value on success or a nonempty list of errors on failure
+- [x] `safeAll()` returns successful targets and all errors for failed targets
+- [x] Iterative traversal of deep data graphs
+- [x] JSON serialization that stops at cycles
+- [ ] Arbitrarily deep shape definitions or blank-node serialization. Both use recursion
+
+Each object has a `$node` (the RDF/JS term) and a `$shape` (the exported
+shape name or `null` for an inline shape). Within one call, references
+to the same node under the same shape share an object. Reading its fields
+afterwards makes no further queries.
+
+The mapper freezes objects, array properties and language strings. Copy
+a `Date` before mutating it. RDF/JS terms come directly from the dataset.
+
+During JSON serialization, a named node becomes a `{ $shape, $node }`
+reference if its shape already appears higher in the current path. For
+example, a book includes its authors in full, but each author's books
+appear as references. A blank node expands until the same object recurs.
+Dense graphs of blank nodes can produce large JSON documents.

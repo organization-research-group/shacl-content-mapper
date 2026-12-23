@@ -1,5 +1,4 @@
-// Turtle source -> the result of a `transform` request (for the compiler),
-// or the source of an ES module (for the runtime).
+// Shared entry points for the TypeScript mapper and the Node loader.
 
 import { emitTypes } from "./emit.ts";
 import type { Emitted } from "./fragment.ts";
@@ -9,12 +8,12 @@ import { buildModel } from "./shacl.ts";
 import type { PositionEncoding, TransformResult } from "../protocol.ts";
 import { parseTurtle } from "./turtle.ts";
 
-/** Whether a file is one that the mapper claims, by extension. Keep in sync with package.json. */
+/** Keep this extension in sync with `typescript.contentMapper.extensions` in package.json. */
 export const isShapesFile = (fileName: string) => fileName.endsWith(".shapes.ttl");
 
-/** Shown as `shacl1`. */
+/** `shacl1` reports a Turtle syntax error. */
 const TURTLE_SYNTAX_ERROR = 1;
-/** Shown as `shacl2`: the Turtle is well formed, and a declaration in it cannot be used. */
+/** `shacl2` reports an invalid declaration in syntactically valid Turtle. */
 const SCHEMA_ERROR = 2;
 
 /** An ES module exporting one shape object per named shape. */
@@ -32,13 +31,13 @@ export function shapesModuleSource(content: string, runtimeSpecifier: string): s
   ].join("\n");
 }
 
-/** A model as a JavaScript expression. Source ranges only serve span mappings, so they are left out. */
+/** Omit source ranges from the runtime model. Only the type checker needs them. */
 const embedded = (model: object) =>
   JSON.stringify(model, (key, value) => (key === "source" ? undefined : value));
 
 /**
- * Parses, reports a file that cannot be used as a diagnostic, and converts
- * offsets to the host's encoding.
+ * Generate TypeScript or report a source diagnostic. Express all offsets
+ * in the position encoding negotiated with the host.
  */
 export function transformShapes(
   content: string,
@@ -46,7 +45,7 @@ export function transformShapes(
 ): TransformResult {
   const original = offsets(content, encoding);
   const rejected = (messageText: string, range: Range, code: number): TransformResult => ({
-    // Diagnostics stop the file from being checked, so its content does not matter.
+    // The host skips type checking when the mapper reports a diagnostic.
     text: "export {};\n",
     extension: ".ts",
     diagnostics: [

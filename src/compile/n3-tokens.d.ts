@@ -8,10 +8,10 @@ declare module "n3" {
     type: string;
     /** One-based. */
     line: number;
-    /** Zero-based UTF-16 columns within the line; `end` is exclusive. */
+    /** Zero-based UTF-16 columns. The end offset is exclusive. */
     start: number;
     end: number;
-    /** Only on a token that ends on a later line, which `end` is then a column of. */
+    /** For multiline tokens, `end` is relative to this line. */
     endLine?: number;
   }
 

@@ -1,12 +1,5 @@
-// One call to a method of a shape: the objects it makes, the queue they are
-// filled from, what it notes of the values that do not fit, and the
-// conversion of each term to a value.
-//
-// A node is mapped in full before it is returned: every property, and every
-// node those refer to. What a type claims is checked on the way: cardinality,
-// term kind, class, datatype, lexical form. Data that does not fit raises a
-// ShapeError; it never produces a value of the wrong type. Constraints that
-// types cannot express (sh:pattern, ranges, SPARQL) are not checked.
+// Each mapping call builds a graph of objects. A root can be returned only
+// after every reachable object has passed its checks.
 
 import type { DatasetCore, Term } from "@rdfjs/types";
 import { shapeOf } from "../ir.ts";
@@ -35,34 +28,34 @@ import { TYPE, follow, isNode, isOfKind, listMembers, sameTerm, termKey } from "
 import { missing } from "./classes.ts";
 import { choose } from "./unions.ts";
 
-/** What a shape makes of a node: the two fields every such object has, then one per property. */
+/** An object under construction. Each mapped property becomes an own property. */
 type Mapped = { $shape: string | null; $node: Term; [property: string]: unknown };
 
-/** The shape that made each object, which is also how `toJSON` tells them from other values. */
+/** `toJSON` uses this map to recognize mapped objects and detect repeated shapes. */
 const makers = new WeakMap<object, ShapeModel>();
 const isMapped = (value: unknown): value is Mapped =>
   typeof value === "object" && value !== null && makers.has(value);
 
-/** What was read of one node with one shape. */
+/** Cached state for one (shape, node) pair. */
 interface Reading {
   readonly shape: ShapeModel | UnionShape;
-  /** The object, or for a union that was asked for, only its name and the node. */
+  /** A union root stores only its name and node here for error reporting. */
   readonly object: Mapped;
-  /** What does not fit, of the values of the node itself. */
+  /** Errors on this node, with paths relative to it. */
   readonly flaws: { readonly path: readonly PathSegment[]; readonly reason: string }[];
-  /** The other nodes it leads to, in the order they were come to. */
+  /** References to nested objects in traversal order. */
   readonly links: { readonly path: readonly PathSegment[]; readonly to: Reading }[];
-  /** Whether nothing is wrong with it, or with anything it leads to. Known once all of that is read. */
+  /** After `settle`, true if this object and all its dependencies passed their checks. */
   sound: boolean;
 }
 
-/** Where a value is: what has it, and the property and list positions that lead to it from there. */
+/** Location of a value relative to the object being mapped. */
 interface Place {
   readonly from: Reading;
   readonly path: readonly PathSegment[];
 }
 
-/** Thrown where a value does not fit, and caught where the next one can be read. */
+/** Internal exception caught by `attempt` so mapping can continue after a data error. */
 class Flaw {
   readonly reason: string;
   constructor(reason: string) {
@@ -74,20 +67,16 @@ const fail: Fail = (reason) => {
 };
 
 /**
- * One call to a method of a shape. It reads a node once for each shape that
- * describes it, so nodes that share a value share the object, and a cycle in
- * the data is a cycle of objects.
- *
- * A value that does not fit is noted and the reading goes on, so that a root
- * has an error for each. An object with a flaw, or that leads to one, is left
- * as it is and never returned.
+ * One instance per call to `from`, `all`, `safeFrom` or `safeAll`.
+ * Batch calls share the object cache across roots. Cache entries include
+ * local errors so each root can report its own path to a shared failure.
  */
 export class Mapping {
   private readonly model: Model;
   private readonly dataset: DatasetCore;
-  /** By shape and node. */
+  /** Index by shape identity, then RDF term. */
   private readonly readings = new Map<ShapeModel, Map<string, Reading>>();
-  /** What the current root led to that no root before it did, in the order it was found, which is the order it is read in. */
+  /** Queue of objects first encountered while mapping the current root. */
   private found: { shape: ShapeModel; reading: Reading }[] = [];
 
   constructor(model: Model, dataset: DatasetCore) {
@@ -95,12 +84,12 @@ export class Mapping {
     this.dataset = dataset;
   }
 
-  /** Maps a node that was asked for. */
+  /** Build the reachable objects and collect errors before returning the root. */
   root(shape: NamedShape, node: Term): Result<Mapped> {
     this.found = [];
     const { reading, value } = this.start(shape, node);
-    // An object is filled after the one that led to it, not inside it, so
-    // the stack is no deeper for data that is. The loop takes in what it adds.
+    // `fill` appends newly discovered objects to this queue. Iterating it keeps
+    // the call stack independent of the depth of the data graph.
     for (const each of this.found) this.fill(each.reading, each.shape);
     settle([reading, ...this.found.map((each) => each.reading)]);
     const [first, ...others] = errorsOf(reading);
@@ -109,18 +98,18 @@ export class Mapping {
       : { success: true, value: value as Mapped };
   }
 
-  /** The reading of a root, and its object. A union has none of its own, and gives the one that a member makes. */
+  /** A union returns the selected member's object and uses its own name for selection errors. */
   private start(shape: NamedShape, node: Term): { reading: Reading; value: unknown } {
     if (shape.kind === "object") {
       const reading = this.reading(shape, shape.name, node);
       return { reading, value: reading.object };
     }
     const reading = newReading(shape, { $shape: shape.name, $node: node });
-    // A union has a name only if each member is an object.
+    // Only unions of object shapes have their own mapping methods.
     return { reading, value: this.value(node, shape.value, { from: reading, path: [] }) };
   }
 
-  /** What `shape` makes of `node`. If it is new, its properties are read later. */
+  /** Cache the object before reading its properties so cycles preserve object identity. */
   private reading(shape: ShapeModel, name: string | null, node: Term): Reading {
     const ofShape = this.readings.get(shape) ?? new Map<string, Reading>();
     this.readings.set(shape, ofShape);
@@ -129,7 +118,7 @@ export class Mapping {
     if (existing) return existing;
 
     const object: Mapped = { $shape: name, $node: node };
-    // Not enumerable, so a copy of the object does not carry it.
+    // Keep `toJSON` out of object spreads.
     Object.defineProperty(object, "toJSON", { value: () => plain(object, []) });
     makers.set(object, shape);
     const reading = newReading(shape, object);
@@ -143,16 +132,16 @@ export class Mapping {
     const node = object.$node;
     this.attempt({ from: reading, path: [] }, () => {
       const lacking = missing(this.dataset, node, classes);
-      // Of something else than the shape is for, the properties say nothing.
+      // A class mismatch makes further property errors misleading.
       if (lacking.length > 0) fail(this.isNot(node, describeInstance(lacking)));
       for (const property of properties)
         object[property.name] = this.read(property, { from: reading, path: [property.name] });
     });
-    // Roots share objects, so no caller may change what another one sees.
+    // Several roots can share this object.
     Object.freeze(object);
   }
 
-  /** Does the work, or notes at the place why it cannot be done. */
+  /** Record data errors at the current path. Let unexpected exceptions propagate. */
   private attempt<Value>({ from, path }: Place, work: () => Value): Value | undefined {
     try {
       return work();
@@ -163,12 +152,11 @@ export class Mapping {
     }
   }
 
-  /** What a term is as a type, or nothing, with the reason noted, if it does not fit. */
   private value(term: Term, type: ValueType, place: Place): unknown {
     return this.attempt(place, () => this.convert(term, type, place));
   }
 
-  /** That a term is not what it should be, where its type is what tells. */
+  /** Include the node's RDF types in class and union errors. */
   private isNot(term: Term, what: string): string {
     const types = isNode(term) ? follow(this.dataset, TYPE, [term]) : [];
     return `${describeTerm(term)} is not ${what}${describeTypes(term, types)}`;
@@ -218,12 +206,12 @@ export class Mapping {
         return reading.object;
       }
       case "undescribed":
-        // Nothing says what the value should be, so no term fits.
+        // A reference to an undefined shape fails for every supplied value.
         return mismatch();
       case "list": {
         const members = listMembers(this.dataset, term);
         if (!members) return fail(`${describeTerm(term)} is not a well-formed RDF list`);
-        // SHACL counts value nodes, which are a set: a member that is repeated is one.
+        // Count distinct terms before conversion. The array preserves order and duplicates.
         const distinct = new Set(members.map(termKey)).size;
         this.attempt(place, () => checkCount(distinct, type, "distinct list member"));
         return Object.freeze(
@@ -233,7 +221,7 @@ export class Mapping {
         );
       }
       case "union": {
-        // The choice is not gone back on: a value that then does not fit the member fails.
+        // Commit to the selected member even if its nested properties fail.
         const chosen = choose(this.model, this.dataset, term, type.members);
         if (!chosen) return fail(this.isNot(term, expected(this.model, type)));
         return this.convert(term, chosen.member, place);
@@ -251,8 +239,8 @@ const newReading = (shape: ShapeModel | UnionShape, object: Mapped): Reading => 
 });
 
 /**
- * Finds out which readings are sound, once everything they lead to is read:
- * those with no flaw that lead to none. What an earlier root led to is settled.
+ * Propagate failures backwards from invalid objects to their dependents.
+ * An object cached by a previous root already has a final result.
  */
 function settle(readings: readonly Reading[]): void {
   const leadingTo = new Map<Reading, Reading[]>();
@@ -266,22 +254,22 @@ function settle(readings: readonly Reading[]): void {
     (reading) => !reading.sound || reading.flaws.length > 0,
   );
   for (const reading of unsound) reading.sound = false;
-  // The loop takes in what it adds. Each is marked as it is added, so it is added once.
+  // Mark dependents on enqueue so shared paths cannot queue them repeatedly.
   for (const reading of unsound)
     for (const other of leadingTo.get(reading) ?? [])
       if (other.sound) {
         other.sound = false;
         unsound.push(other);
       }
-  // Only the way to a flaw is asked for again.
+  // Later roots only need links to reconstruct paths to errors.
   for (const reading of readings) if (reading.sound) reading.links.length = 0;
 }
 
-/** An error for each flaw that a root leads to, with the first way there. The nearest come first. */
+/** Report each local error once per root, using the first shortest path to its node. */
 function errorsOf(root: Reading): ShapeError[] {
   const ways = new Map<Reading, Place | undefined>([[root, undefined]]);
   const errors: ShapeError[] = [];
-  // The loop takes in what it adds.
+  // Map iteration visits newly added entries in insertion order, giving breadth-first traversal.
   for (const [reading] of ways) {
     const { $node: node, $shape: shape } = reading.object;
     for (const { path: own, reason } of reading.flaws) {
@@ -307,18 +295,16 @@ function boundsOf(cardinality: Cardinality): Bounds {
   }
 }
 
-/** Fails unless what was found is within the bounds. `of` names what was counted. */
 function checkCount(found: number, bounds: Bounds, of: string): void {
   if (found < bounds.min || found > (bounds.max ?? Infinity))
     fail(`expected ${describeBounds(bounds, of)}, found ${found}`);
 }
 
 /**
- * What `toJSON` returns: the same values, with each mapped object copied.
- * One that is already being written further up has only `$shape` and
- * `$node`, so a cycle ends there. So has a named node whose shape is being
- * written further up, for whatever node: its name says which it is, and
- * without this a node is written once for every way to it.
+ * Serialize a repeated shape as a reference for named nodes. This bounds
+ * the output for graphs such as books → authors → books. Blank node IDs
+ * have little meaning on their own, so expand each blank node until the
+ * same object recurs on the current path.
  */
 function plain(value: unknown, above: readonly Mapped[]): unknown {
   if (Array.isArray(value)) return value.map((each) => plain(each, above));

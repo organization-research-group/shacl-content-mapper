@@ -1,37 +1,37 @@
-// How a mapping fails: the error a caller gets and the results that carry
-// it, then the wording of what was expected and what was found instead.
+// Mapping errors and the result types returned by `safeFrom` and `safeAll`.
 
 import type { Term } from "@rdfjs/types";
 import { IDENTIFIER, shapeOf } from "../ir.ts";
 import type { Bounds, Model, NodeKind, Shape as ShapeModel, ValueType } from "../ir.ts";
 
-/** A step from an object to one of its values: a property name, or a position in an RDF list. */
+/** A property name or a zero-based RDF list index. */
 export type PathSegment = string | number;
 
-/** A value that does not fit its shape. */
+/** Details of a single mapping error. */
 interface Cause {
-  /** The node that has the value. */
   readonly node: Term;
-  /** The shape that describes `node`: its name, or `null` for a blank-node shape. */
   readonly shape: string | null;
-  /** The way to the value from the node that was to be mapped. It ends in a property of `node`, in a list position in one, or at `node`. */
   readonly path: readonly PathSegment[];
   readonly reason: string;
 }
 
-/** Why a node could not be mapped. */
+/** A failed mapping check, including the path from the requested root. */
 export class ShapeError extends Error implements Cause {
   override name = "ShapeError";
-  /** The node that was to be mapped. */
+  /** The node passed to `from` or `safeFrom`, or the target selected by `all` or `safeAll`. */
   readonly root: Term;
+  /** The node where the check failed. */
   readonly node: Term;
+  /** Exported shape name, or `null` for an inline shape. */
   readonly shape: string | null;
+  /** Property names and list indices from the root. An empty path points to the root itself. */
   readonly path: readonly PathSegment[];
+  /** Description of the failed check without the node or path prefix. */
   readonly reason: string;
 
-  /** `own` is the end of the path that starts at `node`. It is empty where the node itself is at fault. */
+  /** `own` is the part of `path` relative to `node`. A class error on `node` has no local path. */
   constructor(root: Term, { node, shape, path, reason }: Cause, own: readonly PathSegment[]) {
-    // What is wrong is said from the node that has the value, then from the root where that is another.
+    // For nested errors, append the full path after the local error message.
     const from =
       own.length < path.length
         ? ` (${pathText(path).replace(/^\./, "")} of ${describeTerm(root)})`
@@ -47,18 +47,20 @@ export class ShapeError extends Error implements Cause {
   }
 }
 
-/** On failure, an error for each value that does not fit. The nearest to the node come first. */
+/** `safeFrom` returns the mapped root or a nonempty list of errors, nearest nodes first. */
 export type Result<T> =
   | { readonly success: true; readonly value: T }
   | { readonly success: false; readonly errors: readonly [ShapeError, ...ShapeError[]] };
 
+/** Batch result from `safeAll`. A failed target can produce several errors. */
 export interface MappingResult<T> {
+  /** Fully mapped targets, each included once. */
   readonly values: readonly T[];
-  /** Every failure of each target that could not be mapped, which is its `root`. */
+  /** All errors for failed targets. Use `error.root` to group them by target. */
   readonly errors: readonly ShapeError[];
 }
 
-/** Stops the conversion of a value that does not fit. */
+/** Abort conversion of the current value. */
 export type Fail = (reason: string) => never;
 
 /** `.part[0]["ex:alias"]` */
@@ -98,14 +100,14 @@ function describeClasses({ classes, targetClasses }: ShapeModel): string {
   return targetClasses.length > 0 ? ` (${describeInstance(targetClasses, "or")})` : "";
 }
 
-/** `at least 2 value(s)`, where `of` names what is counted. */
+/** Format a count range in units such as values or distinct list members. */
 export function describeBounds({ min, max }: Bounds, of: string): string {
   if (min === max) return `exactly ${min} ${of}(s)`;
   if (max === null) return `at least ${min} ${of}(s)`;
   return min === 0 ? `at most ${max} ${of}(s)` : `${min} to ${max} ${of}s`;
 }
 
-/** What a value of a type is, as the end of "… is not …". */
+/** Describe the expected value in a type mismatch message. */
 export function expected(model: Model, type: ValueType): string {
   switch (type.kind) {
     case "literal":
@@ -116,7 +118,7 @@ export function expected(model: Model, type: ValueType): string {
       return `${describeKinds(type.of)} that is ${expected(model, type.value)}`;
     case "instance": {
       const instance = describeInstance(type.classes);
-      // An instance is a node, so that is said only where the value is more.
+      // Class membership already implies that the term is a node.
       return type.value.kind === "nodeKind"
         ? instance
         : `${expected(model, type.value)} that is ${instance}`;
@@ -140,11 +142,11 @@ export function expected(model: Model, type: ValueType): string {
   }
 }
 
-/** The members of a union: a shape by its name alone, since there may be many. */
+/** Use the exported names of union members to keep long lists readable. */
 const anyOf = (model: Model, members: readonly ValueType[]) =>
   `any of ${members.map((member) => (member.kind === "shape" ? member.name : expected(model, member))).join(", ")}`;
 
-/** What a node is, after what it is not: `, and its type is <A>`. The types of a literal are no help. */
+/** Include the actual RDF types when a node fails a class or union check. */
 export function describeTypes(term: Term, types: readonly Term[]): string {
   if (term.termType === "Literal") return "";
   if (types.length === 0) return ", and has no type";

@@ -1,4 +1,4 @@
-// A union that is declared once, as a shape, and used by its name.
+// Use a named union as both a TypeScript type and a runtime shape.
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -16,7 +16,7 @@ const store = new Store(
     ex:unknown a ex:Reading .`),
 );
 
-/** A kind of reading that is added to the shapes is a type error here until it has a case. */
+/** A new union member requires a matching case here. */
 function cite(reading: ReadingShape): string {
   switch (reading.$shape) {
     case "BookShape":

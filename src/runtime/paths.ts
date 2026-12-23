@@ -1,5 +1,4 @@
-// How a property path is followed through a dataset, and the questions
-// asked of single terms on the way.
+// Property path traversal, RDF list traversal and term identity.
 
 import type { DatasetCore, NamedNode, Term } from "@rdfjs/types";
 import type { EnumValue, NodeKind, Path } from "../ir.ts";
@@ -8,7 +7,7 @@ import { RDF, RDFS } from "../namespaces.ts";
 export const TYPE: Path = { kind: "predicate", iri: RDF + "type" };
 export const SUBCLASS_OF: Path = { kind: "predicate", iri: RDFS + "subClassOf" };
 
-/** From a node to the classes it is an instance of, as SHACL has it: its types and every class above them. */
+/** Follow `rdf:type` and zero or more `rdfs:subClassOf` edges. */
 export const CLASSES: Path = {
   kind: "sequence",
   paths: [TYPE, { kind: "zeroOrMore", path: SUBCLASS_OF }],
@@ -18,8 +17,8 @@ export const FIRST: Path = { kind: "predicate", iri: RDF + "first" };
 const REST: Path = { kind: "predicate", iri: RDF + "rest" };
 
 /**
- * The value nodes of a path: every node reached from `starts`, once each.
- * Backwards, the nodes that the path leads from to `starts`.
+ * Return distinct endpoints of `path` from `starts`. Reverse traversal
+ * finds the subjects that reach `starts` along the same path.
  */
 export function follow(
   dataset: DatasetCore,
@@ -73,9 +72,8 @@ function closure(seed: Term[], step: (from: Term[]) => Term[]): Term[] {
 }
 
 /**
- * The members of an RDF list, in order and with any that are repeated. There
- * are none to give if the list is not well formed: a cell without exactly one
- * first and one rest, or one that the list comes back to.
+ * Preserve list order and duplicates. Return `undefined` for a cycle or a
+ * cell without exactly one `rdf:first` and one `rdf:rest`.
  */
 export function listMembers(dataset: DatasetCore, head: Term): Term[] | undefined {
   const members: Term[] = [];
@@ -101,13 +99,13 @@ export function namedNode(value: string): NamedNode {
   };
 }
 
-/** A term as a key: the same for two terms only if they are the same RDF term. */
+/** Key for deduplicating paths and caching objects by RDF term identity. */
 export function termKey(term: Term): string {
   switch (term.termType) {
     case "Literal":
       return `${term.value} ${term.datatype.value} ${term.language} ${term.direction ?? ""}`;
     case "Quad":
-      // A triple term has no value of its own, only its parts.
+      // All triple terms have an empty `value`, so compare their components recursively.
       return `Quad ${JSON.stringify([term.subject, term.predicate, term.object, term.graph].map(termKey))}`;
     default:
       return `${term.termType} ${term.value}`;
@@ -126,7 +124,7 @@ export const isNil = (term: Term) => term.termType === "NamedNode" && term.value
 export const isOfKind = (term: Term, kinds: readonly NodeKind[]) =>
   kinds.some((kind) => kind === term.termType);
 
-/** Whether a term is the one that a member of `sh:in` was written as. */
+/** Match an `sh:in` entry before converting literals to JavaScript values. */
 export function sameTerm(term: Term, value: EnumValue): boolean {
   if (value.kind === "iri") return term.termType === "NamedNode" && term.value === value.value;
   return (

@@ -210,6 +210,13 @@ test("every mapping links an identifier to the token it came from", () => {
       assert.ok(pairs.includes("BookShape <- :BookShape"));
       assert.ok(pairs.includes("title <- dc:title"));
       assert.ok(pairs.includes("issuer <- bibo:issuer"));
+      // Three property shapes have the path dc:isPartOf. Each property goes to its own.
+      const subjects = (property: string) =>
+        mappings
+          .filter(([vs, vl]) => text.slice(vs, vs + vl) === property)
+          .map(([, , os]) => source.slice(0, os).match(/^:\w+(?![^]*^:\w)/m)?.[0]);
+      assert.deepEqual(new Set(subjects("inJournal")), new Set([":InJournal"]));
+      assert.deepEqual(new Set(subjects("inIssue")), new Set([":InJournalIssue"]));
     }
   }
 });

@@ -80,7 +80,7 @@ Needs Node.js 22.18 or later.
 npm install
 npm test            # builds the mapper, then runs the tests
 npm run typecheck   # tsc --runExternalCode on example/, through the mapper
-npm start           # runs example/main.ts with the runtime loader
+npm start           # runs example/main.ts with the runtime hook
 npm run lint        # ESLint
 npm run format      # rewrites files with Prettier
 ```
@@ -125,7 +125,7 @@ namespaces.ts          RDF, RDFS, SH, XSD
 protocol.ts            the content mapper protocol of tsc
 
 server.ts              the process that tsc starts
-register.ts, loader.ts Node module hooks
+register.ts            installs the Node module hook
 runtime.ts             what a consumer imports, exported by name from runtime/
 
 compile/               Turtle to virtual declarations, or to the source of a module
@@ -137,6 +137,7 @@ compile/               Turtle to virtual declarations, or to the source of a mod
   names.ts             names of properties and exports
   emit.ts              shape model to TypeScript
   fragment.ts          text with span mappings, quoted keys and doc comments
+  loader.ts            the hook, which loads a shapes file as a module
   transform.ts         entry points for the server and the loader
 
 runtime/               model and dataset to application objects
@@ -149,7 +150,7 @@ runtime/               model and dataset to application objects
   literals.ts          literal to value, and the types of those values
 ```
 
-A mapper only covers type checking, so the Node hooks provide the value at
+A mapper only covers type checking, so a Node hook provides the value at
 runtime. Both go through `compile/transform.ts`, which a bundler plugin could
 call as well.
 
@@ -168,7 +169,7 @@ follow an import one of two ways.
    `declarations.ts` for what is read of a shape before its type is decided,
    `names.ts` for how a property is named, and `fragment.ts` for how a
    generated identifier maps back to the Turtle.
-2. **Execution.** `register.ts` installs `loader.ts`, which calls
+2. **Execution.** `register.ts` installs `compile/loader.ts`, which calls
    `compile/transform.ts` as well. The module it emits embeds the model and
    calls `instantiate`. `runtime.ts` lists the public API.
    `runtime/shape.ts` has the four methods, and `runtime/mapping.ts` the

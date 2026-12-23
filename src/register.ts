@@ -1,5 +1,6 @@
 // node --import shacl-content-mapper/register app.js
 
-import { register } from "node:module";
+import { registerHooks } from "node:module";
+import { load } from "./compile/loader.ts";
 
-register(import.meta.url.endsWith(".ts") ? "./loader.ts" : "./loader.js", import.meta.url);
+registerHooks({ load });

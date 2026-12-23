@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { load } from "../src/loader.ts";
+import { load } from "../src/compile/loader.ts";
 import { SchemaError } from "../src/compile/declarations.ts";
 import { ShapeError } from "../src/runtime.ts";
 import { shapesModuleSource } from "../src/compile/transform.ts";
@@ -65,10 +65,13 @@ test("the module evaluates to working shape objects", async () => {
   );
 });
 
-test("a file with another extension is left to the next loader", async () => {
+test("a file with another extension is left to the next loader", () => {
   const context = { format: undefined, conditions: [], importAttributes: {} };
   for (const url of ["file:///project/data.ttl", "file:///project/x.shapes.ttl.js"]) {
     const next = { format: "module", source: url };
-    assert.equal(await load(url, context, () => next), next);
+    assert.equal(
+      load(url, context, () => next),
+      next,
+    );
   }
 });

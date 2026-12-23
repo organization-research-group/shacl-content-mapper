@@ -13,9 +13,9 @@ const compiler = {
   message: "The runtime and the modules it shares with the compiler must not depend on compile/.",
 };
 // With any extension or none: TypeScript resolves `./runtime.js` to runtime.ts.
-// Nor does one entry point import another: runtime.ts would get the compiler with loader.ts.
+// Nor does one entry point import another: runtime.ts would get the compiler with register.ts.
 const entryPoint = {
-  regex: "^\\.{1,2}/(.*/)?(server|loader|register|runtime)(\\.[cm]?[jt]sx?)?$",
+  regex: "^\\.{1,2}/(.*/)?(server|register|runtime)(\\.[cm]?[jt]sx?)?$",
   message: "An entry point is for consumers. Import the module that it gets this from.",
 };
 // The package can import itself by name, which reaches the entry points by another way.
@@ -35,7 +35,7 @@ export default defineConfig(
   tseslint.configs.recommended,
   { files: ["**/test/**"], rules: { "@typescript-eslint/no-explicit-any": "off" } },
   // The last entry that matches a file sets the rule, so each file is in one entry.
-  restrict(["server.ts", "loader.ts", "register.ts"], parser, entryPoint, self),
+  restrict(["server.ts", "register.ts"], parser, entryPoint, self),
   restrict(["runtime.ts", "runtime/**", ...shared], parser, compiler, entryPoint, self),
   restrict(["compile/**"], entryPoint, self),
 );

@@ -34,7 +34,7 @@ test("only the compiler imports the Turtle parser", async () => {
     await refused(file, "n3/lib/N3Parser.js", /Only compile\/ reads Turtle/);
   }
   // An entry point reaches the parser through the compiler, not on its own.
-  for (const file of ["server.ts", "loader.ts", "register.ts"])
+  for (const file of ["server.ts", "register.ts"])
     await refused(file, "n3", /Only compile\/ reads Turtle/);
   await allowed("compile/turtle.ts", "n3");
   await allowed("compile/graph.ts", "n3/lib/N3Store.js");
@@ -50,12 +50,12 @@ test("the runtime and the shared modules do not import the compiler", async () =
     await refused(file, "./compile/names.ts", /must not depend on compile\//);
 
   await allowed("server.ts", "./compile/transform.ts");
-  await allowed("loader.ts", "./compile/transform.ts");
+  await allowed("register.ts", "./compile/loader.ts");
   await allowed("compile/transform.ts", "./shacl.ts");
 });
 
 test("no module behind an entry point imports one", async () => {
-  for (const entry of ["server", "loader", "register", "runtime"]) {
+  for (const entry of ["server", "register", "runtime"]) {
     await refused("compile/transform.ts", `../${entry}.ts`, /An entry point is for consumers/);
     await refused("runtime/shape.ts", `../${entry}.ts`, /An entry point is for consumers/);
     await refused("ir.ts", `./${entry}.ts`, /An entry point is for consumers/);
@@ -70,13 +70,13 @@ test("no module behind an entry point imports one", async () => {
 
 test("an entry point does not import another", async () => {
   const why = /An entry point is for consumers/;
-  // The loader and the server bring in the compiler and the parser, which the runtime must not.
-  for (const other of ["loader", "server", "register"]) {
+  // Both bring in the compiler and the parser, which the runtime must not.
+  for (const other of ["server", "register"]) {
     await refused("runtime.ts", `./${other}.ts`, why);
     await refused("runtime.ts", `./${other}.js`, why);
   }
-  for (const entry of ["server", "loader", "register"])
-    for (const other of ["server", "loader", "register", "runtime"])
+  for (const entry of ["server", "register"])
+    for (const other of ["server", "register", "runtime"])
       if (other !== entry) await refused(`${entry}.ts`, `./${other}.ts`, why);
   // What an entry point is made of is still open to it.
   await allowed("runtime.ts", "./runtime/shape.ts");
@@ -87,7 +87,7 @@ test("an entry point does not import another", async () => {
 test("an entry point is refused under any extension that resolves to it", async () => {
   // TypeScript takes `./runtime.js` for runtime.ts, and the build writes that file.
   for (const extension of [".ts", ".js", ".mjs", ".mts", ""]) {
-    for (const entry of ["server", "loader", "register", "runtime"]) {
+    for (const entry of ["server", "register", "runtime"]) {
       const why = /An entry point is for consumers/;
       await refused("compile/transform.ts", `../${entry}${extension}`, why);
       await refused("runtime/shape.ts", `../${entry}${extension}`, why);
@@ -114,7 +114,6 @@ test("no module of the mapper imports the package by its name", async () => {
     "namespaces.ts",
     "protocol.ts",
     "server.ts",
-    "loader.ts",
     "register.ts",
   ]) {
     await refused(file, "shacl-content-mapper/runtime", why);

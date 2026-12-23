@@ -152,7 +152,7 @@ agreed on all 2,534 pairs of a shape and a target. They differ on these changes 
 - [x] Type errors in the generated module reported at the Turtle position, tested against `tsc`
 - [x] Span mappings for shape and property names
 - [x] Go-to-definition and hover, tested against `tsc --lsp`
-- [x] Node loader (`--import shacl-content-mapper/register`). Node 26.5 warns that `module.register()` is deprecated (`DEP0205`)
+- [x] Node loader (`--import shacl-content-mapper/register`)
 - [ ] Rename (excluded on purpose)
 - [ ] Navigation into properties of inline shapes (mapped, untested)
 - [ ] Mapper options from `tsconfig.json`

@@ -407,6 +407,30 @@ test("in a dense graph each node is read once, also when one of them fails the r
   assert.equal(broken.queries() - finding, size * each);
 });
 
+test("a failure at the end of many ways through shared nodes is passed on once to each", () => {
+  const { N } = shapes(`ex:N a sh:NodeShape ;
+    sh:property [ sh:path ex:next ; sh:node ex:N ] , [ sh:path ex:size ; sh:datatype xsd:integer ] .`);
+  // Both nodes of a layer lead to both of the next, so the ways to the last double with each layer.
+  const layers = 60;
+  const triples = Array.from(
+    { length: layers },
+    (_, i) =>
+      `ex:a${i} ex:next ex:a${i + 1} , ex:b${i + 1} . ex:b${i} ex:next ex:a${i + 1} , ex:b${i + 1} .`,
+  ).join("\n");
+  const result = N!.safeFrom(
+    data(`${triples} ex:a${layers} ex:size "big" . ex:b${layers} ex:size "small" .`),
+    EX + "a0",
+  );
+  assert.ok(!result.success);
+  assert.deepEqual(
+    result.errors.map(({ node, path }) => [node.value, path.length]),
+    [
+      [`${EX}a${layers}`, layers + 1],
+      [`${EX}b${layers}`, layers + 1],
+    ],
+  );
+});
+
 test("properties are the object's own, so a copy has them", () => {
   const w = widget(data(`ex:w a ex:Widget ; ex:label "Gear" ; ex:status "final" .`), "w");
   assert.deepEqual(Object.keys(w).slice(0, 4), ["$shape", "$node", "label", "weight"]);

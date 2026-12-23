@@ -265,11 +265,14 @@ function settle(readings: readonly Reading[]): void {
   const unsound = [...leadingTo.keys(), ...readings].filter(
     (reading) => !reading.sound || reading.flaws.length > 0,
   );
-  // The loop takes in what it adds.
-  for (const reading of unsound) {
-    reading.sound = false;
-    for (const other of leadingTo.get(reading) ?? []) if (other.sound) unsound.push(other);
-  }
+  for (const reading of unsound) reading.sound = false;
+  // The loop takes in what it adds. Each is marked as it is added, so it is added once.
+  for (const reading of unsound)
+    for (const other of leadingTo.get(reading) ?? [])
+      if (other.sound) {
+        other.sound = false;
+        unsound.push(other);
+      }
   // Only the way to a flaw is asked for again.
   for (const reading of readings) if (reading.sound) reading.links.length = 0;
 }

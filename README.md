@@ -1,44 +1,117 @@
 # shacl-content-mapper
 
 A TypeScript 7.1 [content mapper](https://www.typescriptlang.org/docs/handbook/content-mappers/introduction.html)
-for RDF. Import SHACL shapes written in Turtle and get types for them, plus a
-runtime built from the same model. Nothing is generated on disk.
+for RDF. Import SHACL shapes written in Turtle, and they give you two things:
 
-> **Every successful mapping returns a fully materialized, type-safe
-> object.** The mapper checks what it needs to construct the
-> generated TypeScript representation, following SHACL semantics wherever
-> possible. Mapping success makes no claim about SHACL conformance.
+- **Compile-time guarantees.** Each shape is a TypeScript type. `tsc` and your
+  editor catch code that does not agree with the shapes.
+- **Runtime validation.** Each shape is also a schema, much as in
+  [Zod](https://zod.dev/), with checks translated from its SHACL constraints.
+  Data that does not fit its type is an error, and is never returned.
 
-The mapper follows every mapped property before it returns a root.
-If a nested value fails, `from()` and `all()` throw a `ShapeError`.
-`safeFrom()` and `safeAll()` return mapping errors as data.
+Both come from one model of the shapes, so they cannot disagree. Nothing is
+generated on disk.
 
-The [example](example/main.ts) includes a record with no release date where
-the shape requires one. Use `safeAll()` to report it and print the other one.
+This shape from the [example](example/music.shapes.ttl) describes a track on a
+record:
 
+```turtle
+:TrackShape
+    a sh:NodeShape ;
+    sh:property :Title ;
+    sh:property [ sh:path mo:track_number ; sh:name "number" ; sh:datatype xsd:integer ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path dcterms:creator ; sh:name "songwriters" ; sh:node :PersonShape ; sh:minCount 1 ] .
+```
+
+Mistakes in the code are found before it runs, and mistakes in the data when
+it is read:
+
+<!-- prettier-ignore -->
 ```ts
-import { readFileSync } from "node:fs";
-import { Parser, Store } from "n3";
 import { RecordShape } from "./music.shapes.ttl";
 
-const data = readFileSync(new URL("./data.ttl", import.meta.url), "utf8");
-const store = new Store(new Parser().parse(data));
-const { values: records, errors } = RecordShape.safeAll(store);
+const record = RecordShape.from(store, "http://example.org/SurfsUp");
 
-for (const error of errors) console.warn(error.message);
-for (const record of records) {
-  const songwriters = record.tracks.map((track) => track.songwriters.map((person) => person.name));
-  console.log(record.title, songwriters);
+for (const track of record.tracks) {
+  track.songwriters.map((person) => person.name); // string[]
+
+  track.songwriter;
+  //    ~~~~~~~~~~ Property 'songwriter' does not exist on type 'TrackShape'.
+  //               Did you mean 'songwriters'?
+
+  track.songwriters.name;
+  //                ~~~~ Property 'name' does not exist on type 'readonly PersonShape[]'.
+
+  track.number.toUpperCase();
+  //           ~~~~~~~~~~~ Property 'toUpperCase' does not exist on type 'number'.
+}
+
+RecordShape.from(store, "http://example.org/Smile");
+// ShapeError: RecordShape.issued of <http://example.org/Smile>:
+// expected exactly 1 value(s), found 0
+```
+
+A record is checked in full before you get it, with every track and
+songwriter it leads to. `from()` and `all()` throw a `ShapeError`, and
+`safeFrom()` and `safeAll()` return the errors as data.
+[example/main.ts](example/main.ts) uses `safeAll()` to print one record and
+report the other.
+
+The mapper checks what the types need, and that is not all of SHACL. It leaves
+`sh:pattern` and `sh:closed`, for example, to a
+[separate validator](#mapping-and-shacl-validation).
+
+## Use it in a project
+
+You need Node.js 22.18 or later, TypeScript 7.1 and ES modules. The mapper is
+not on npm yet, so clone this repository beside your project and run
+`npm install` in it, which also builds it. Then, in your project:
+
+```sh
+npm install ../shacl-content-mapper n3
+npm install --save-dev typescript@^7.1.2 @types/n3 @types/node@22
+```
+
+Set `"type": "module"` in `package.json`, and name the mapper in
+`tsconfig.json`, beside `compilerOptions`:
+
+```json
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "target": "es2023",
+    "strict": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "contentMappers": [{ "package": "shacl-content-mapper" }]
 }
 ```
 
-TypeScript infers `record.title` as `string` and `record.tracks` as
-`readonly TrackShape[]`. It catches `record.titel` at compile time.
+Give your shapes a name that ends in `.shapes.ttl`. A mapper is a program that
+`tsc` starts, so type checking needs a flag. Running the code needs a hook that
+loads the shapes:
+
+```sh
+npx tsc --runExternalCode
+node --import shacl-content-mapper/register main.ts
+```
+
+If you compile to JavaScript, copy the `.shapes.ttl` files into the output as
+well. `tsc` leaves them out, and the hook reads them where they are imported.
+
+The data can be in any RDF/JS dataset, such as the `Store` of N3.js 2.x.
+
+typescript-eslint still needs the TypeScript 6 API. This repository installs
+both versions, under the names in [package.json](package.json): `typescript` is
+an alias for `@typescript/typescript6`, and TypeScript 7 is
+`@typescript/native`, which provides `tsc`.
 
 ## Mapping and SHACL validation
 
-Every successful mapping returns a fully materialized object that satisfies
-its generated TypeScript type.
+> **Every successful mapping returns a fully materialized object that satisfies
+> its generated TypeScript type.** Mapping success makes no claim about SHACL
+> conformance.
 
 The mapper establishes the identity and structure of the objects it returns.
 It checks class membership, cardinality, node kinds and the constraints needed
@@ -70,11 +143,9 @@ refers to are in another file, load that one too. The mapper reads
 person is an agent.
 See [coverage](docs/coverage.md)
 for supported constraints and limitations. The [plan](docs/plan.md)
-describes an experiment with the ORG website.
+says what may come next.
 
-## Run it
-
-Needs Node.js 22.18 or later.
+## Work on it
 
 ```sh
 npm install         # also builds the mapper
@@ -84,16 +155,6 @@ npm start           # runs example/main.ts with the runtime hook
 npm run lint        # ESLint
 npm run format      # rewrites files with Prettier
 ```
-
-typescript-eslint reads code through the TypeScript 6 API, so `typescript` is
-an alias for `@typescript/typescript6` here, and TypeScript 7 is installed as
-`@typescript/native`. `tsc` is TypeScript 7.
-
-The mapper supports ES modules only. In a project of your own, set
-`"type": "module"`, register the mapper under the top-level
-`contentMappers` key in [tsconfig.json](example/tsconfig.json),
-pass `--runExternalCode` to `tsc`, and start Node
-with `--import shacl-content-mapper/register`.
 
 The example uses two Turtle files:
 
@@ -183,6 +244,11 @@ the types do not depend on a separate validator. Data that does not fit
 raises a `ShapeError` at the property that is wrong.
 
 ## Shapes
+
+The examples here are of books and meetings, from the shapes of the
+[ORG website](https://github.com/organization-research-group/org_website).
+There is an earlier copy of those in
+[test/fixtures](test/fixtures/org.shapes.ttl).
 
 | SHACL                                           | Type                                                       | Checked                                        |
 | ----------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------- |

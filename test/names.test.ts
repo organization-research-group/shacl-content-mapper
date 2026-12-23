@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Path } from "../src/ir.ts";
-import { propertyNames, type NameCandidate } from "../src/compile/names.ts";
+import { transformShapes } from "../src/compile/transform.ts";
+import { camelCase, pascalCase, propertyNames, type NameCandidate } from "../src/compile/names.ts";
+import { PREFIXES } from "./helpers.ts";
 
 const predicate = (iri: string): Path => ({ kind: "predicate", iri });
 /** A candidate as a property shape with a single predicate gives it. */
@@ -77,4 +79,33 @@ test("a candidate whose type fixes its name is not typed with that name once it 
   // The rest of the candidate is as it was given.
   const source: number = renamed.source;
   assert.equal(source, 7);
+});
+
+test("a name is a JavaScript identifier, whatever the IRI or sh:name has in it", () => {
+  for (const [text, pascal, camel] of [
+    ["CO₂", "CO2", "co2"],
+    ["x½", "X12", "x12"],
+    ["²", "_2", "_2"],
+    ["Ⅳa", "IVa", "iVa"],
+    ["track_number", "TrackNumber", "trackNumber"],
+    // An accent written as a character of its own stays with its letter.
+    ["cafe\u0301 name", "CaféName", "caféName"],
+    ["हिन्दी", "हिन्दी", "हिन्दी"],
+    ["日本", "日本", "日本"],
+    ["…", "_", "_"],
+  ] as const) {
+    assert.equal(pascalCase(text), pascal);
+    assert.equal(camelCase(text), camel);
+    for (const name of [pascal, camel])
+      assert.doesNotThrow(() => new Function(`const ${name} = 1;`));
+  }
+});
+
+test("a predicate that is used as a name is quoted unless it is an identifier", () => {
+  const { text } = transformShapes(`${PREFIXES}
+    @prefix a: <http://example.org/a/> . @prefix b: <http://example.org/b/> .
+    ex:CO₂ a sh:NodeShape ; sh:property [ sh:path a:x₂ ] , [ sh:path b:x₂ ] .`);
+  assert.match(text, /export interface CO2 /);
+  assert.match(text, /readonly "a:x₂": /);
+  assert.match(text, /readonly "b:x₂": /);
 });

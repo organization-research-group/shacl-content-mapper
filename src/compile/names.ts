@@ -5,9 +5,15 @@ import { samePath } from "./graph.ts";
 
 export const localName = (iri: string) =>
   iri.slice(Math.max(iri.lastIndexOf("#"), iri.lastIndexOf("/"), iri.lastIndexOf(":")) + 1);
-const words = (text: string) => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+/**
+ * The runs of characters that a JavaScript identifier may have, without the
+ * underscore and its like. NFKC first writes a character such as `₂`, which an
+ * identifier may not have, as the plain `2`.
+ */
+const words = (text: string) =>
+  text.normalize("NFKC").match(/(?:(?!\p{Pc})\p{ID_Continue})+/gu) ?? [];
 const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
-const identifier = (text: string) => (/^[\p{L}_]/u.test(text) ? text : `_${text}`);
+const identifier = (text: string) => (/^[\p{ID_Start}_]/u.test(text) ? text : `_${text}`);
 export const pascalCase = (text: string) => identifier(words(text).map(capitalize).join(""));
 
 /** "creation date" -> creationDate, "DOI" -> doi, "ISBN-10" -> isbn10, "isPartOf" -> isPartOf */
